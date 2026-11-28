@@ -42,7 +42,8 @@ export interface ShopifySale {
   currency?: string
 }
 
-const METHOD: Record<string, string> = { pin: 'Pin', contant: 'Contant', overboeking: 'Overboeking', online: 'Online', verrekening: 'Verrekening' }
+// PIN in hoofdletters: zo staat de betaalmethode ook in Shopify (opdracht Rick 28 november 2026).
+const METHOD: Record<string, string> = { pin: 'PIN', contant: 'Contant', overboeking: 'Overboeking', online: 'Online', verrekening: 'Verrekening' }
 export const methodLabel = (m: string) => METHOD[m] ?? m
 
 const money = (n: number) => (Math.round(n * 100) / 100).toFixed(2)
@@ -136,6 +137,25 @@ export function draftOrderInput(sale: ShopifySale) {
   return input
 }
 
+/**
+ * Betalingen voor orderCreateManualPayment, zodat Shopify de betaalmethode toont (PIN, Contant, ...) in plaats van
+ * "manual" (opdracht Rick 28 november 2026). Eén betaalwijze: zonder bedrag, Shopify boekt dan het openstaande bedrag.
+ * Meer betaalwijzen: per betaalwijze met bedrag (Shopify staat een bedrag alleen toe op Shopify Plus; anders valt de
+ * edge function terug op één betaling met de samengevoegde naam, zie combinedPayment).
+ */
+export function manualPayments(sale: ShopifySale): { name: string; amount: number | null }[] {
+  const byMethod = new Map<string, number>()
+  for (const p of sale.payments) if (p.amount > 0) byMethod.set(methodLabel(p.method), (byMethod.get(methodLabel(p.method)) ?? 0) + p.amount)
+  const list = [...byMethod].map(([name, amount]) => ({ name, amount: Math.round(amount * 100) / 100 }))
+  if (list.length === 1) return [{ name: list[0].name, amount: null }]
+  return list
+}
+
+/** Terugval bij meerdere betaalwijzen zonder Shopify Plus: één betaling voor het geheel, bijv. "PIN + Contant". */
+export const combinedPayment = (payments: { name: string }[]) => ({ name: payments.map((p) => p.name).join(' + '), amount: null })
+
+export const moneyInput = (amount: number, currencyCode = 'EUR') => ({ amount: money(amount), currencyCode })
+
 /** Foutmeldingen van Shopify (userErrors) als één regel tekst. */
 export function userErrorText(errors: { field?: string[] | null; message: string }[] | null | undefined) {
   return (errors ?? []).map((e) => (e.field?.length ? `${e.field.join('.')}: ${e.message}` : e.message)).join('; ')
@@ -144,8 +164,11 @@ export function userErrorText(errors: { field?: string[] | null; message: string
 export const DRAFT_ORDER_CREATE = `mutation draftOrderCreate($input: DraftOrderInput!) {
   draftOrderCreate(input: $input) { draftOrder { id name } userErrors { field message } }
 }`
-export const DRAFT_ORDER_COMPLETE = `mutation draftOrderComplete($id: ID!) {
-  draftOrderComplete(id: $id) { draftOrder { id name status order { id name } } userErrors { field message } }
+export const DRAFT_ORDER_COMPLETE = `mutation draftOrderComplete($id: ID!, $paymentPending: Boolean) {
+  draftOrderComplete(id: $id, paymentPending: $paymentPending) { draftOrder { id name status order { id name } } userErrors { field message } }
+}`
+export const ORDER_MANUAL_PAYMENT = `mutation orderCreateManualPayment($id: ID!, $amount: MoneyInput, $paymentMethodName: String) {
+  orderCreateManualPayment(id: $id, amount: $amount, paymentMethodName: $paymentMethodName) { order { id displayFinancialStatus } userErrors { field message } }
 }`
 export const DRAFT_ORDER_BY_TAG = `query draftOrderByTag($q: String!) {
   draftOrders(first: 1, query: $q) { nodes { id name status order { id name } } }

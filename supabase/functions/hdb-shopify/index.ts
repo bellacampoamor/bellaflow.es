@@ -17,7 +17,8 @@
 // kassabon: artikelen terug in voorraad als ze in Bella Flow retour kwamen, geld terug via de betaling van de bestelling.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import {
-  DRAFT_ORDER_BY_TAG, DRAFT_ORDER_COMPLETE, DRAFT_ORDER_CREATE, SHOPIFY_API_VERSION, draftOrderInput, invoiceTag, userErrorText,
+  DRAFT_ORDER_BY_TAG, DRAFT_ORDER_COMPLETE, DRAFT_ORDER_CREATE, ORDER_MANUAL_PAYMENT, SHOPIFY_API_VERSION, combinedPayment, draftOrderInput,
+  invoiceTag, manualPayments, moneyInput, userErrorText,
   type ShopifySale, type ShopifySaleLine,
 } from '../_shared/shopifyDraft.ts'
 import { INVENTORY_ADJUST, VARIANT_INVENTORY, adjustInput, stockPlan, stockReference, type StockLine } from '../_shared/shopifyStock.ts'
@@ -259,14 +260,34 @@ async function push(db: SupabaseClient, rowId: string, call: ReturnType<typeof g
       // Omzetten naar een bestelling, als betaald: Shopify geeft het volgende ordernummer. Afhandelen doet HDB zelf.
       // Lukt omzetten niet (bijv. te weinig voorraad in Shopify), dan blijft de conceptorder staan en zet HDB hem zelf om.
       // De kassaverkoop wordt nooit opgehouden door een voorraadverschil (besluit Rick 11 november 2026).
+      // Betaalmethode (opdracht Rick 28 november 2026): omzetten als nog te betalen en daarna de betaling vastleggen met
+      // de naam van de betaalwijze (PIN, Contant, ...). Zonder betaling (bijv. totaal 0) zet Shopify hem zelf op betaald.
+      const payments = manualPayments(sale)
       let reason = ''
       try {
-        const r = await call<{ draftOrderComplete: { draftOrder: Draft | null; userErrors: { field: string[]; message: string }[] } }>(DRAFT_ORDER_COMPLETE, { id: draft.id })
+        const r = await call<{ draftOrderComplete: { draftOrder: Draft | null; userErrors: { field: string[]; message: string }[] } }>(DRAFT_ORDER_COMPLETE, { id: draft.id, paymentPending: payments.length > 0 })
         const order = r.draftOrderComplete.draftOrder?.order
         if (order) draft.order = order
         else reason = userErrorText(r.draftOrderComplete.userErrors) || 'onbekende reden'
       } catch (e) { reason = e instanceof Error ? e.message : String(e) }
       if (reason) notes.push(`Conceptorder ${draft.name} staat in Shopify, maar omzetten naar een bestelling lukte niet (${reason}). Zet hem in Shopify zelf om.`)
+      if (draft.order && payments.length) {
+        const pay = async (p: { name: string; amount: number | null }) => {
+          const r = await call<{ orderCreateManualPayment: { userErrors: { field: string[]; message: string }[] } }>(ORDER_MANUAL_PAYMENT, {
+            id: draft!.order!.id, paymentMethodName: p.name, ...(p.amount !== null ? { amount: moneyInput(p.amount, sale.currency) } : {}),
+          })
+          return userErrorText(r.orderCreateManualPayment.userErrors)
+        }
+        let failed = ''
+        try {
+          let err = await pay(payments[0])
+          // Bedrag per betaalwijze kan alleen op Shopify Plus: dan één betaling met de samengevoegde naam.
+          if (err && payments.length > 1) err = await pay(combinedPayment(payments))
+          else for (const p of payments.slice(1)) { if (err) break; err = await pay(p) }
+          failed = err
+        } catch (e) { failed = e instanceof Error ? e.message : String(e) }
+        if (failed) notes.push(`Bestelling ${draft.order.name} staat in Shopify als nog te betalen: betaling vastleggen lukte niet (${failed}). Markeer hem in Shopify zelf als betaald.`)
+      }
     }
     const unlinked = sale.lines.filter((l) => !l.variant_id && l.article_number !== 'DIVERSEN').map((l) => l.article_number)
     if (unlinked.length) notes.push(`Zonder koppeling aan een Shopify-artikel (los artikel, geen voorraad bijgewerkt): ${unlinked.join(', ')}`)

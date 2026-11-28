@@ -7,7 +7,7 @@ import { seedDemo } from '../src/domain/demo'
 import type { PosLine } from '../src/domain/pos'
 import { createCreditInvoice, importShowroom, posCheckout, pushToShopify, saveSettings, sendSaleToShopify, syncCatalogArticles } from '../src/domain/services'
 import { goesToShopify, paidCashOnly, shopifyAdminUrl, shopifyBacklog, shopifyCompletes, shopifyOrderOf, shopifySendingOn, shopifyStockOnly } from '../src/domain/shopify'
-import { countryCode, draftOrderInput, invoiceTag, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
+import { combinedPayment, countryCode, draftOrderInput, invoiceTag, manualPayments, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
 import { alreadyRefunded, refundInput, refundNote, returnLocation } from '../supabase/functions/_shared/shopifyRefund'
 import { adjustInput, stockPlan, stockReference } from '../supabase/functions/_shared/shopifyStock'
 
@@ -46,10 +46,10 @@ describe('Shopify: opbouw van de conceptorder', () => {
     expect(input.note).toContain('Factuur: FS-HDB-2026-0007 van 11-11-2026')
     expect(input.note).toContain('Verkooporder: VO-2026-0042')
     expect(input.note).toContain('Verkoper: Sanne (voorbeeld)')
-    expect(input.note).toContain('Betaald: Pin € 200,00, Contant € 48,00')
-    expect(input.tags).toEqual(['Bella Flow', 'Kassa Bella Campoamor', invoiceTag('FS-HDB-2026-0007'), 'Pin', 'Contant'])
+    expect(input.note).toContain('Betaald: PIN € 200,00, Contant € 48,00')
+    expect(input.tags).toEqual(['Bella Flow', 'Kassa Bella Campoamor', invoiceTag('FS-HDB-2026-0007'), 'PIN', 'Contant'])
     expect(input.customAttributes).toContainEqual({ key: 'Factuur', value: 'FS-HDB-2026-0007' })
-    expect(input.customAttributes).toContainEqual({ key: 'Betaalwijze', value: 'Pin, Contant' })
+    expect(input.customAttributes).toContainEqual({ key: 'Betaalwijze', value: 'PIN, Contant' })
     expect(input.presentmentCurrencyCode).toBe('EUR')
   })
 
@@ -265,5 +265,19 @@ describe('Shopify: contant alleen voorraad', () => {
       changes: [{ inventoryItemId: 'gid://shopify/InventoryItem/5', locationId: 'gid://shopify/Location/1', delta: -2, changeFromQuantity: null }],
     })
     expect(adjustInput({ deltas: [], locationId: 'L', sign: 1, reference: 'x' }).reason).toBe('restock')
+  })
+})
+
+describe('betaalmethode in Shopify', () => {
+  it('één betaalwijze: PIN zonder bedrag (Shopify boekt het openstaande bedrag)', () => {
+    expect(manualPayments(sale({ payments: [{ method: 'pin', amount: 248 }] }))).toEqual([{ name: 'PIN', amount: null }])
+  })
+  it('meer betaalwijzen: per betaalwijze met bedrag, en een samengevoegde terugval', () => {
+    const p = manualPayments(sale({ payments: [{ method: 'pin', amount: 200 }, { method: 'contant', amount: 48 }] }))
+    expect(p).toEqual([{ name: 'PIN', amount: 200 }, { name: 'Contant', amount: 48 }])
+    expect(combinedPayment(p)).toEqual({ name: 'PIN + Contant', amount: null })
+  })
+  it('zonder betaling geen handmatige betaling', () => {
+    expect(manualPayments(sale({ payments: [] }))).toEqual([])
   })
 })
