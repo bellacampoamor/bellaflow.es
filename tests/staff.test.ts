@@ -76,6 +76,8 @@ describe('Medewerker kiezen op Kassa, Scan-app en Etiketten (besluit Rick 18 nov
   it('administratie staat ook vast op zichzelf; zonder koppeling geen keuze', () => {
     expect(staffChoice(people, { userId: 'u-c', email: '', role: 'administratie' }).people.map((p) => p.id)).toEqual(['c'])
     expect(staffChoice(people, { userId: 'u-x', email: 'onbekend@voorbeeld.test', role: 'verkoper' })).toMatchObject({ locked: true, people: [], self: undefined })
+    // Kassa: ook een beheerder staat vast op de ingelogde medewerker (besluit Rick 28 november 2026)
+    expect(staffChoice(people, { userId: 'u-a', email: 'baas@voorbeeld.test', role: 'beheerder' }, { adminPicks: false })).toMatchObject({ locked: true, people: [people[0]] })
   })
 })
 

@@ -21,12 +21,13 @@ export interface Login { userId: string; email: string; role: string | null }
  * Medewerkers waaruit gekozen kan worden op de Kassa, de Scan-app en de Etiketten-app (besluit Rick 18 november 2026).
  * Een beheerder kiest vrij. Een verkoper of administratie staat vast op zichzelf en kan geen andere naam kiezen.
  * Gevonden op de koppeling met het inlogaccount (user_id), anders op e-mailadres.
+ * Met adminPicks: false staat ook een beheerder vast op zichzelf (Kassa, besluit Rick 28 november 2026).
  */
-export function staffChoice(people: Salesperson[], login: Login | null | undefined): { people: Salesperson[]; locked: boolean; self: Salesperson | undefined } {
+export function staffChoice(people: Salesperson[], login: Login | null | undefined, opts: { adminPicks?: boolean } = {}): { people: Salesperson[]; locked: boolean; self: Salesperson | undefined } {
   if (!login) return { people, locked: false, self: undefined }
   const mail = login.email.trim().toLowerCase()
   const self = people.find((p) => p.user_id && p.user_id === login.userId) ?? (mail ? people.find((p) => p.email.trim().toLowerCase() === mail) : undefined)
-  if (login.role === 'beheerder') return { people, locked: false, self }
+  if (login.role === 'beheerder' && opts.adminPicks !== false) return { people, locked: false, self }
   return { people: self ? [self] : [], locked: true, self }
 }
 

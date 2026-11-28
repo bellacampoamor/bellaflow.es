@@ -159,7 +159,7 @@ function TestReceipt({ hdb, seller }: { hdb: boolean; seller: string }) {
  */
 export function Pos() {
   const { s, db, run, toast } = useApp()
-  const { people, user, me, pickUser, locked, unlinked } = useStaffUser(USER_KEY)
+  const { people, user, me, pickUser, locked, unlinked } = useStaffUser(USER_KEY, { adminPicks: false })
   const [returning, setReturning] = useState(false)
 
   const [lines, setLines] = useState<PosLine[]>(() => read(CART_KEY, []))
@@ -385,7 +385,7 @@ export function Pos() {
         <label className="pos-user">
           <span className="small muted">{tx("Medewerker")}</span>
           {locked
-            ? <span className="pos-user-fixed" title={tx("Alleen een beheerder kan een andere medewerker kiezen.")}>{me.name}</span>
+            ? <span className="pos-user-fixed" title={tx("De Kassa toont de ingelogde medewerker.")}>{me.name}</span>
             : <select value={user} onChange={(e) => pickUser(e.target.value)} aria-label={tx("Medewerker")}>
               {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>}
