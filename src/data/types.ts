@@ -71,6 +71,8 @@ export interface Product {
   catalog_article_number?: string | null
   /** Spaanse naam van de leverancier (HomeDecoBali), gevuld door de database (migratie 20261111090000). */
   name_es?: string | null
+  /** Artikelnummer van HomeDecoBali zelf (bijv. LI26010081), gevuld door de database (migratie 20261128120000). */
+  hdb_sku?: string | null
 }
 /** Artikel uit de dealershowroom van een leverancier, op variantniveau. Kolommen gelijk aan supplier_showroom_items. */
 export interface SupplierShowroomItem {

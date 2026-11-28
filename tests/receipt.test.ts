@@ -16,7 +16,7 @@ describe('Kassabon 80 mm', () => {
   })
   it('regel: omschrijving (Spaans), artikelnummer, aantal x prijs en korting, regeltotaal', () => {
     const line = { article_number: 'LOL-STO-0000000001', description: 'Stoel', qty: 2, unit_price: 50, discount_pct: 10, vat_rate: 21, line_total: 90 }
-    expect(receiptLines([line], (n) => n.toFixed(2))[0]).toEqual({ description: 'Silla', code: 'LOL-STO-0000000001', detail: '2 x 50.00 -10%', total: 90, vat_rate: 21 })
+    expect(receiptLines([line], (n) => n.toFixed(2))[0]).toEqual({ description: 'Silla', code: 'LOL-STO-0000000001', hdb: '', detail: '2 x 50.00 -10%', total: 90, vat_rate: 21 })
     expect(receiptLines([line], (n) => n.toFixed(2), 'nl')[0].description).toBe('Stoel')
   })
   it('Spaanse naam van de leverancier (HDB) gaat voor de woordenlijst', () => {

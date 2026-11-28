@@ -10,6 +10,7 @@ import { brandFile, eur, fmtDate } from '../ui/kit'
  * Bevat wat een factura simplificada moet hebben: nummer en reeks, datum, naam en CIF van het uitgevende bedrijf,
  * omschrijving, IVA-tarief met "IVA incluido" en het totaal; boven € 1.000 ook de klant.
  * 11 november 2026 (Rick): geen adres van het bedrijf op de bon; omschrijving in het Spaans (Spaanse naam van HDB, anders de woordenlijst); artikelnummer op een eigen regel.
+ * 28 november 2026 (Rick): bij een HDB-artikel eronder ook het artikelnummer van HDB zelf (bijv. LI26010081).
  */
 export function ReceiptPaper(p: {
   language: Language; t: Record<string, string>; title: string; inv: Invoice; issuer: IssuerInfo; base: string
@@ -23,7 +24,7 @@ export function ReceiptPaper(p: {
   const rows = receiptLines(p.lines.map((l) => {
     const code = l.article_number || p.articleOf(l)
     const product = code ? p.productOf(code) : undefined
-    return { ...l, article_number: code, product_name: product?.name, name_es: product?.name_es }
+    return { ...l, article_number: code, product_name: product?.name, name_es: product?.name_es, hdb_sku: product?.hdb_sku }
   }), eur, p.language)
   const payments = receiptPayments(p.pays)
   // Geen vaste paginamaat: de printer bepaalt het papier (kies in het stuurprogramma de rol van 80 mm, bv. 80(72.1) x 3276 mm).
@@ -51,6 +52,7 @@ export function ReceiptPaper(p: {
         <div className="receipt-line" key={n}>
           <div className="receipt-desc">{l.description}</div>
           {l.code && <div className="small">{r.ref} {l.code}</div>}
+          {l.hdb && <div className="small">{r.hdb} {l.hdb}</div>}
           <div className="receipt-kv small"><span>{l.detail}</span><span>{eur(l.total)}</span></div>
         </div>
       ))}

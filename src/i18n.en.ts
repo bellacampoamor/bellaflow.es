@@ -1831,4 +1831,10 @@ export const en: Record<string, string> = {
   "Je inlogaccount is niet gekoppeld aan een actieve medewerker. Vraag een beheerder om dit te regelen onder Beheer > Instellingen > Medewerkers.": "Your login is not linked to an active staff member. Ask an administrator to set this up under Admin > Settings > Staff.",
   "Alleen een beheerder kan een andere medewerker kiezen.": "Only an administrator can choose another staff member.",
   "Instellingen zijn alleen voor een beheerder.": "Settings are for administrators only.",
+  "Gefactureerde artikelen": "Invoiced items",
+  "Deze week": "This week",
+  "Alle bedrijven": "All companies",
+  "Per factuurregel": "By invoice line",
+  "Per artikel": "By item",
+  "Alle gefactureerde artikelen in een periode, ook de kassa. Afdrukken of PDF maakt er een A4-document van.": "All invoiced items in a period, including the till. Print or PDF turns it into an A4 document.",
 }

@@ -1,6 +1,6 @@
 // Alles wat uit de gegevens afgeleid wordt: voorraad, orderstatus, bedragen. Geen opslag, geen UI.
 import type {
-  Delivery, DocumentLanguage, InboundShipment, Invoice, Language, SalesOrder, SalesOrderLine, Snapshot, Warehouse,
+  Delivery, DocumentLanguage, InboundShipment, Invoice, InvoiceLine, Language, SalesOrder, SalesOrderLine, Snapshot, Warehouse,
 } from '../data/types'
 
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
@@ -333,11 +333,17 @@ export function shipmentDestination(s: Snapshot, x: InboundShipment) {
 
 // Rapportage -------------------------------------------------------------------
 
-export type ReportPeriod = 'maand' | 'kwartaal' | 'jaar' | 'vrij'
+export type ReportPeriod = 'dag' | 'week' | 'maand' | 'kwartaal' | 'jaar' | 'vrij'
 
-/** Periode t/m vandaag. Laatste 3 maanden loopt vanaf dezelfde dag drie maanden terug. */
+/** Periode t/m vandaag. Week loopt vanaf maandag. Laatste 3 maanden loopt vanaf dezelfde dag drie maanden terug. */
 export function periodRange(period: ReportPeriod, today: string, from = '', to = '') {
   if (period === 'vrij') return { from, to }
+  if (period === 'dag') return { from: today, to: today }
+  if (period === 'week') {
+    const [y, m, d] = today.split('-').map(Number)
+    const weekday = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+    return { from: new Date(Date.UTC(y, m - 1, d - weekday)).toISOString().slice(0, 10), to: today }
+  }
   if (period === 'maand') return { from: `${today.slice(0, 7)}-01`, to: today }
   if (period === 'jaar') return { from: `${today.slice(0, 4)}-01-01`, to: today }
   const [y, m, d] = today.split('-').map(Number)
@@ -359,6 +365,51 @@ export function invoiceReport(s: Snapshot, from: string, to: string, simplified?
   })
   const sum = (pick: (i: Invoice) => number) => round2(invoices.reduce((n, i) => n + pick(i), 0))
   return { rows, base: sum((i) => i.base_amount), vat: sum((i) => i.vat_amount), total: sum((i) => i.total) }
+}
+
+/** Een gefactureerde regel in de rapportage Gefactureerde artikelen. Bedragen inclusief IVA, zoals op de factuur. */
+export interface InvoicedArticleRow {
+  invoice: Invoice; line: InvoiceLine; article_number: string; hdb_sku: string; description: string
+  qty: number; unit_price: number; discount_pct: number; vat_rate: number; total: number; base: number
+}
+export interface InvoicedArticleSum { key: string; article_number: string; hdb_sku: string; description: string; qty: number; total: number; base: number }
+
+/**
+ * Gefactureerde artikelen (besluit Rick 28 november 2026): alle regels van alle facturen in de periode, ook de kassa
+ * en creditfacturen (negatief), op datum en factuurnummer. Met per artikel de som van aantal en bedrag.
+ * issuer: alleen facturen van Bella of van HDB; weglaten = alle.
+ */
+export function invoicedArticles(s: Snapshot, from: string, to: string, issuer?: 'bella' | 'hdb') {
+  const invoices = s.invoices
+    .filter((i) => !issuer || (i.issuer === 'hdb' ? 'hdb' : 'bella') === issuer)
+    .filter((i) => { const day = i.invoice_date.slice(0, 10); return (!from || day >= from) && (!to || day <= to) })
+    .sort((a, b) => a.invoice_date.slice(0, 10).localeCompare(b.invoice_date.slice(0, 10)) || a.number.localeCompare(b.number))
+  const byInvoice = new Map<string, InvoiceLine[]>()
+  for (const l of s.invoice_lines) (byInvoice.get(l.invoice_id) ?? byInvoice.set(l.invoice_id, []).get(l.invoice_id)!).push(l)
+  const productOfLine = (l: InvoiceLine) => {
+    const viaDelivery = s.sales_order_lines.find((x) => x.id === s.delivery_lines.find((y) => y.id === l.delivery_line_id)?.sales_order_line_id)?.product_id
+    if (viaDelivery) return s.products.find((p) => p.id === viaDelivery)
+    return l.article_number ? s.products.find((p) => p.sku === l.article_number || p.catalog_article_number === l.article_number) : undefined
+  }
+  const rows: InvoicedArticleRow[] = []
+  for (const invoice of invoices) for (const line of byInvoice.get(invoice.id) ?? []) {
+    const product = productOfLine(line)
+    rows.push({
+      invoice, line, article_number: line.article_number || product?.sku || '', hdb_sku: product?.hdb_sku ?? '', description: line.description,
+      qty: line.qty, unit_price: line.unit_price, discount_pct: line.discount_pct, vat_rate: line.vat_rate,
+      total: round2(line.line_total), base: round2(line.line_total / (1 + line.vat_rate / 100)),
+    })
+  }
+  const sums = new Map<string, InvoicedArticleSum>()
+  for (const r of rows) {
+    const key = r.article_number || `~${r.description}`
+    const x = sums.get(key) ?? { key, article_number: r.article_number, hdb_sku: r.hdb_sku, description: r.description, qty: 0, total: 0, base: 0 }
+    x.qty += r.qty; x.total = round2(x.total + r.total); x.base = round2(x.base + r.base)
+    sums.set(key, x)
+  }
+  const perArticle = [...sums.values()].sort((a, b) => (a.article_number || '~').localeCompare(b.article_number || '~') || a.description.localeCompare(b.description))
+  const sum = (pick: (r: InvoicedArticleRow) => number) => round2(rows.reduce((n, r) => n + pick(r), 0))
+  return { rows, perArticle, invoices: invoices.length, qty: rows.reduce((n, r) => n + r.qty, 0), base: sum((r) => r.base), total: sum((r) => r.total) }
 }
 
 // Factuur-QR -------------------------------------------------------------------
