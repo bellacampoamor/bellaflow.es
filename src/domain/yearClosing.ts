@@ -20,6 +20,8 @@ export const NUMBER_SERIES: { series: string; label: string; field?: keyof Setti
   { series: 'FR', label: 'Creditfacturen', field: 'prefix_invoice_credit', fallback: 'FR' },
   { series: 'FS', label: 'Eenvoudige fact Bella', field: 'prefix_invoice_simplified', fallback: 'FS-BELLA' },
   { series: 'FSH', label: 'Eenvoudige fact HDB', field: 'prefix_invoice_simplified_hdb', fallback: 'FS-HDB' },
+  { series: 'FSE', label: 'Eenvoudige fact Bella contant', field: 'prefix_invoice_simplified_cash', fallback: 'FSE-BELLA' },
+  { series: 'FSHE', label: 'Eenvoudige fact HDB contant', field: 'prefix_invoice_simplified_hdb_cash', fallback: 'FSE-HDB' },
   { series: 'FRS', label: 'Creditfact kassa Bella', field: 'prefix_invoice_credit_simplified', fallback: 'FRS-BELLA' },
   { series: 'FRSH', label: 'Creditfact kassa HDB', field: 'prefix_invoice_credit_simplified_hdb', fallback: 'FRS-HDB' },
 ]

@@ -1839,4 +1839,6 @@ export const es: Record<string, string> = {
   "Alles openvouwen": "Desplegar todo",
   "Alles dichtvouwen": "Plegar todo",
   "Elke bon en factuur met wat er per pin en contant is betaald. Klik op een regel voor wat er op de bon staat.": "Cada ticket y factura con lo pagado con tarjeta y en efectivo. Haga clic en una fila para ver lo que figura en el ticket.",
+  "Eenvoudige fact Bella contant": "Fact. simplificada Bella efectivo",
+  "Eenvoudige fact HDB contant": "Fact. simplificada HDB efectivo",
 }

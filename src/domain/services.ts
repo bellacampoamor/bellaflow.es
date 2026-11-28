@@ -12,7 +12,7 @@ import { articleNumberFromScan } from './scan'
 import { INVOICE_MAIL, SALES_ORDER_MAIL } from './noteText'
 import { mailsAutomatically } from './mailSettings'
 import { isStaffRole } from './staff'
-import { ISSUER_SERIES, issuerOf, tradeName, type Issuer } from './issuers'
+import { issuerOf, simplifiedSeries, tradeName, type Issuer } from './issuers'
 import { activeClosings, closeBlocker, lastNumbers, numberYear, openYear, rollbackBlocker } from './yearClosing'
 import { goesToShopify, shopifyBacklog, shopifyCompletes, shopifyKindOf, shopifyOrderOf, shopifySendingOn } from './shopify'
 import { creditableAmount, creditableLines, creditSeries, creditSettlement, isCredit, refundMethodFixed } from './credit'
@@ -37,9 +37,9 @@ const event = (sales_order_id: string, kind: string, message: string, extra: Par
 
 // Nummering ----------------------------------------------------------------------
 
-export type PrefixField = 'prefix_sales_order' | 'prefix_purchase' | 'prefix_receipt' | 'prefix_delivery' | 'prefix_invoice' | 'prefix_transport' | 'prefix_proforma' | 'prefix_invoice_simplified' | 'prefix_invoice_simplified_hdb'
+export type PrefixField = 'prefix_sales_order' | 'prefix_purchase' | 'prefix_receipt' | 'prefix_delivery' | 'prefix_invoice' | 'prefix_transport' | 'prefix_proforma' | 'prefix_invoice_simplified' | 'prefix_invoice_simplified_hdb' | 'prefix_invoice_simplified_cash' | 'prefix_invoice_simplified_hdb_cash'
   | 'prefix_invoice_credit' | 'prefix_invoice_credit_simplified' | 'prefix_invoice_credit_simplified_hdb'
-export const PREFIX_FIELDS: PrefixField[] = ['prefix_sales_order', 'prefix_purchase', 'prefix_receipt', 'prefix_delivery', 'prefix_invoice', 'prefix_transport', 'prefix_proforma', 'prefix_invoice_simplified', 'prefix_invoice_simplified_hdb', 'prefix_invoice_credit', 'prefix_invoice_credit_simplified', 'prefix_invoice_credit_simplified_hdb']
+export const PREFIX_FIELDS: PrefixField[] = ['prefix_sales_order', 'prefix_purchase', 'prefix_receipt', 'prefix_delivery', 'prefix_invoice', 'prefix_transport', 'prefix_proforma', 'prefix_invoice_simplified', 'prefix_invoice_simplified_hdb', 'prefix_invoice_simplified_cash', 'prefix_invoice_simplified_hdb_cash', 'prefix_invoice_credit', 'prefix_invoice_credit_simplified', 'prefix_invoice_credit_simplified_hdb']
 
 /**
  * De teller hoort bij de soort document, dus een ander voorvoegsel laat de nummers gewoon doorlopen.
@@ -439,6 +439,8 @@ export async function createOrder(db: Driver, raw: OrderInput, opts: NewOrderOpt
  */
 export interface NewOrderOptions {
   autoDeliverDate?: string; invoiceNow?: boolean; invoiceEmail?: string; invoiceDate?: string; simplified?: boolean; issuer?: Issuer
+  /** Kassabon contant betaald: eigen nummerreeks (besluit Rick 28 november 2026). */
+  cash?: boolean
   /**
    * Voorraadverschil toestaan (besluit Rick 11 november 2026): neemt de klant iets mee dat volgens Bella Flow niet vrij
    * ligt, dan wordt het tekort als correctie op dat magazijn bijgeboekt en gaat de verkoop gewoon door.
@@ -481,7 +483,7 @@ async function finishNewOrder(db: Driver, id: string, input: OrderInput, lines: 
     await markDelivered(db, did, { date, signed_by: input.header.delivery_name || '', proforma_number: pos ? posTempNumber(id) : undefined })
     // Afrekenen aan de kassa: alles gaat mee, dus meteen factureren en eventueel mailen.
     if (opts.invoiceNow && taken.length === lines.length) {
-      const [invoiceId] = await invoiceProformas(db, { delivery_ids: [did], invoice_date: opts.invoiceDate ?? todayISO(), simplified: opts.simplified, issuer: opts.issuer })
+      const [invoiceId] = await invoiceProformas(db, { delivery_ids: [did], invoice_date: opts.invoiceDate ?? todayISO(), simplified: opts.simplified, issuer: opts.issuer, cash: opts.cash })
       if (pos) await renumberPosSale(db, id, did, invoiceId)
       const to = opts.invoiceEmail?.trim() ?? ''
       // Mailen per document onder Instellingen: staat het uit, dan gaat de factuur niet automatisch de deur uit.
@@ -650,7 +652,7 @@ export async function posCheckout(db: Driver, input: PosInput) {
   }
   let orderId = ''
   try {
-    orderId = await createOrder(db, { header, lines: resolved.map(({ dummy: _d, ...l }) => l) }, { invoiceNow: true, invoiceDate: input.date, invoiceEmail: input.invoiceEmail, simplified: true, issuer: input.issuer ?? 'bella' })
+    orderId = await createOrder(db, { header, lines: resolved.map(({ dummy: _d, ...l }) => l) }, { invoiceNow: true, invoiceDate: input.date, invoiceEmail: input.invoiceEmail, simplified: true, issuer: input.issuer ?? 'bella', cash: input.payment.method === 'contant' })
   } catch (e) {
     for (const c of corrections) await db.remove('stock_movements', c.id)
     throw e
@@ -1154,12 +1156,12 @@ export async function ensureProformas(db: Driver) {
 }
 
 /** Pas hier ontstaan de facturen: één per aangevinkte proforma, oudste eerst, met verrekening van vooruitbetalingen. */
-export async function invoiceProformas(db: Driver, input: { delivery_ids: string[]; invoice_date: string; simplified?: boolean; issuer?: Issuer }) {
+export async function invoiceProformas(db: Driver, input: { delivery_ids: string[]; invoice_date: string; simplified?: boolean; issuer?: Issuer; cash?: boolean }) {
   if (!input.delivery_ids.length) fail(tx("Vink minimaal één proforma aan."))
   const s = await loadSnapshot(db)
   const chosen = s.deliveries.filter((d) => input.delivery_ids.includes(d.id)).sort((a, b) => a.number.localeCompare(b.number))
   const ids: string[] = []
-  for (const d of chosen) ids.push(await createInvoice(db, { sales_order_id: d.sales_order_id, delivery_ids: [d.id], invoice_date: input.invoice_date, settle_deposit: true, simplified: input.simplified, issuer: input.issuer }))
+  for (const d of chosen) ids.push(await createInvoice(db, { sales_order_id: d.sales_order_id, delivery_ids: [d.id], invoice_date: input.invoice_date, settle_deposit: true, simplified: input.simplified, issuer: input.issuer, cash: input.cash }))
   return ids
 }
 
@@ -1167,7 +1169,7 @@ const latestInvoiceDate = (s: Snapshot) => s.invoices.reduce((m, i) => (i.invoic
 
 // Facturatie -------------------------------------------------------------------
 
-export async function createInvoice(db: Driver, input: { sales_order_id: string; delivery_ids: string[]; invoice_date: string; settle_deposit: boolean; simplified?: boolean; issuer?: Issuer }) {
+export async function createInvoice(db: Driver, input: { sales_order_id: string; delivery_ids: string[]; invoice_date: string; settle_deposit: boolean; simplified?: boolean; issuer?: Issuer; cash?: boolean }) {
   const s = await loadSnapshot(db)
   if (!input.delivery_ids.length) fail(tx("Kies minimaal één levering om te factureren."))
   const last = latestInvoiceDate(s)
@@ -1199,9 +1201,10 @@ export async function createInvoice(db: Driver, input: { sales_order_id: string;
   const thisQty = dls.reduce((n, l) => n + l.qty, 0)
   const kind = billedQty + thisQty >= orderQty ? (billedQty === 0 ? 'volledig' : 'eindfactuur') : 'deelfactuur'
 
-  // Eenvoudige factuur (kassa): eigen nummerreeks per bedrijf (Bella FS-BELLA, HDB FS-HDB).
+  // Eenvoudige factuur (kassa): eigen nummerreeks per bedrijf (Bella FS-BELLA, HDB FS-HDB); contant betaald nog een
+  // eigen reeks per bedrijf (FSE-BELLA, FSE-HDB; besluit Rick 28 november 2026).
   const issuer: Issuer = input.simplified && input.issuer === 'hdb' ? 'hdb' : 'bella'
-  const fs = ISSUER_SERIES[issuer]
+  const fs = simplifiedSeries(issuer, !!input.cash)
   const number = input.simplified
     ? await nextDocumentNumber(db, fs.series, fs.field, yearOf(input.invoice_date), fs.fallback)
     : await nextDocumentNumber(db, 'F', 'prefix_invoice', yearOf(input.invoice_date))

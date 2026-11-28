@@ -34,6 +34,18 @@ export const ISSUER_SERIES = {
   hdb: { series: 'FSH', field: 'prefix_invoice_simplified_hdb', fallback: 'FS-HDB' },
 } as const
 
+/**
+ * Kassabon die contant is betaald: eigen reeks per bedrijf (besluit Rick 28 november 2026). Met pin (of iets anders)
+ * blijft de kassabon in ISSUER_SERIES; die nummering loopt gewoon door.
+ */
+export const ISSUER_CASH_SERIES = {
+  bella: { series: 'FSE', field: 'prefix_invoice_simplified_cash', fallback: 'FSE-BELLA' },
+  hdb: { series: 'FSHE', field: 'prefix_invoice_simplified_hdb_cash', fallback: 'FSE-HDB' },
+} as const
+
+/** De nummerreeks van een kassabon: contant betaald heeft een eigen reeks. */
+export const simplifiedSeries = (issuer: Issuer, cash: boolean) => (cash ? ISSUER_CASH_SERIES : ISSUER_SERIES)[issuer]
+
 export interface IssuerInfo {
   key: Issuer; name: string; short: string; tax_id: string; address: string; postal_code: string; city: string
   province: string; country: string; phone: string; email: string
@@ -77,6 +89,9 @@ export function settingsUpgrade(co: Partial<Settings>): Partial<Settings> {
   // Het eerste voorvoegsel van vanochtend (FS) wordt FS-BELLA (besluit Rick 8 november 2026).
   if (!co.prefix_invoice_simplified || co.prefix_invoice_simplified === 'FS') patch.prefix_invoice_simplified = 'FS-BELLA'
   if (co.prefix_invoice_simplified_hdb === undefined) patch.prefix_invoice_simplified_hdb = 'FS-HDB'
+  // Contant betaalde kassabonnen: eigen reeks per bedrijf (28 november 2026).
+  if (co.prefix_invoice_simplified_cash === undefined) patch.prefix_invoice_simplified_cash = 'FSE-BELLA'
+  if (co.prefix_invoice_simplified_hdb_cash === undefined) patch.prefix_invoice_simplified_hdb_cash = 'FSE-HDB'
   // Creditfacturen (facturas rectificativas): elk een eigen reeks (8 november 2026).
   if (co.prefix_invoice_credit === undefined) patch.prefix_invoice_credit = 'FR'
   if (co.prefix_invoice_credit_simplified === undefined) patch.prefix_invoice_credit_simplified = 'FRS-BELLA'

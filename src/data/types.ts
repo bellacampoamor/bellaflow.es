@@ -15,6 +15,8 @@ export interface Settings {
   prefix_sales_order: string; prefix_purchase: string; prefix_receipt: string; prefix_delivery: string; prefix_invoice: string; prefix_transport: string; prefix_proforma: string
   /** Voorvoegsel van de eenvoudige facturen (kassa) van Bella, standaard FS-BELLA, en van HDB, standaard FS-HDB. */
   prefix_invoice_simplified?: string; prefix_invoice_simplified_hdb?: string
+  /** Voorvoegsel van de kassabonnen die contant zijn betaald (besluit Rick 28 november 2026), elk een eigen reeks: Bella standaard FSE-BELLA, HDB standaard FSE-HDB. Met pin betaald blijft FS-BELLA / FS-HDB. */
+  prefix_invoice_simplified_cash?: string; prefix_invoice_simplified_hdb_cash?: string
   /** Voorvoegsels van de creditfacturen (facturas rectificativas): gewoon FR, kassa Bella FRS-BELLA, kassa HDB FRS-HDB. Elk een eigen reeks. */
   prefix_invoice_credit?: string; prefix_invoice_credit_simplified?: string; prefix_invoice_credit_simplified_hdb?: string
   /** Afdruktaal van de eenvoudige factuur (kassa), standaard Spaans. */

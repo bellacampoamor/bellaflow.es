@@ -1839,4 +1839,6 @@ export const en: Record<string, string> = {
   "Alles openvouwen": "Expand all",
   "Alles dichtvouwen": "Collapse all",
   "Elke bon en factuur met wat er per pin en contant is betaald. Klik op een regel voor wat er op de bon staat.": "Every receipt and invoice with what was paid by card and in cash. Click a row to see what is on the receipt.",
+  "Eenvoudige fact Bella contant": "Simplified inv. Bella cash",
+  "Eenvoudige fact HDB contant": "Simplified inv. HDB cash",
 }
