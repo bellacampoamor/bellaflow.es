@@ -228,7 +228,7 @@ function Route({ screen, param, settings }: { screen: string; param: string; set
     case 'levering': return param.startsWith('print-') ? <DeliveryNote key={param} id={param.slice(6)} autoPrint /> : param.startsWith('archief-') ? <DeliveryNote key={param} id={param.slice(8)} fromArchive /> : param.startsWith('naar-') ? <Deliveries key={param} focus={param.slice(5)} /> : param ? <DeliveryNote key={param} id={param} /> : <Deliveries />
     case 'facturatie': return param.startsWith('crediteren-') ? <CreditForm key={param} invoiceId={param.slice(11)} /> : param.startsWith('print-') ? <InvoiceDetail key={param} id={param.slice(6)} autoPrint /> : param.startsWith('naar-') ? <Invoices key={param} focus={param.slice(5)} /> : param ? <InvoiceDetail key={param} id={param} /> : <Invoices />
     // Het factuuroverzicht van de kassa staat sinds 8 november 2026 onder Beheer > Kassa; de oude link werkt nog.
-    case 'rapportage': return param === 'kassa' ? <KassaAdmin key={param} tab="overzicht" /> : <Reports key={param} tab={param === 'leverbaar' ? 'leverbaar' : param === 'artikelen' ? 'artikelen' : 'facturen'} />
+    case 'rapportage': return param === 'kassa' ? <KassaAdmin key={param} tab="overzicht" /> : <Reports key={param} tab={param === 'leverbaar' ? 'leverbaar' : param === 'kassacontrole' || param === 'artikelen' ? 'kassacontrole' : 'facturen'} />
     case 'kassabeheer': return <KassaAdmin key={param} tab={param === 'dagafsluiting' ? 'dagafsluiting' : 'overzicht'} />
     case 'archief': return <Reports tab="archief" />
     case 'catalogi': return <Catalogs supplierId={param} />

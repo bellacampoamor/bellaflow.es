@@ -367,49 +367,48 @@ export function invoiceReport(s: Snapshot, from: string, to: string, simplified?
   return { rows, base: sum((i) => i.base_amount), vat: sum((i) => i.vat_amount), total: sum((i) => i.total) }
 }
 
-/** Een gefactureerde regel in de rapportage Gefactureerde artikelen. Bedragen inclusief IVA, zoals op de factuur. */
-export interface InvoicedArticleRow {
-  invoice: Invoice; line: InvoiceLine; article_number: string; hdb_sku: string; description: string
-  qty: number; unit_price: number; discount_pct: number; vat_rate: number; total: number; base: number
+/** Regel van een bon of factuur in de rapportage Kassacontrole. Bedragen inclusief IVA, zoals op de factuur. */
+export interface ControlLine {
+  line: InvoiceLine; article_number: string; hdb_sku: string; description: string
+  qty: number; unit_price: number; discount_pct: number; vat_rate: number; total: number
 }
-export interface InvoicedArticleSum { key: string; article_number: string; hdb_sku: string; description: string; qty: number; total: number; base: number }
+/** Betaalwijze in de rapportage Kassacontrole; open = nog niet betaald (of nog terug te betalen). */
+export type ControlMethod = 'pin' | 'contant' | 'overig' | 'open'
+export interface ControlRow {
+  invoice: Invoice; customer: string; lines: ControlLine[]
+  /** Betaald per wijze (overig = overboeking, online, verrekening); open = wat nog openstaat. */
+  pin: number; contant: number; overig: number; open: number
+}
 
 /**
- * Gefactureerde artikelen (besluit Rick 28 november 2026): alle regels van alle facturen in de periode, ook de kassa
- * en creditfacturen (negatief), op datum en factuurnummer. Met per artikel de som van aantal en bedrag.
- * issuer: alleen facturen van Bella of van HDB; weglaten = alle.
+ * Kassacontrole (besluit Rick 28 november 2026): per bon of factuur (eenvoudige factuur, gewone factuur en
+ * creditfacturen) in de periode, met wat er per pin en contant is betaald, en uit te vouwen naar de regels op de bon.
+ * issuer: alleen Bella of alleen HDB; method: alleen bonnen met een betaling op die wijze (of met iets open).
  */
-export function invoicedArticles(s: Snapshot, from: string, to: string, issuer?: 'bella' | 'hdb') {
+export function paymentControl(s: Snapshot, from: string, to: string, issuer?: 'bella' | 'hdb', method?: ControlMethod) {
   const invoices = s.invoices
     .filter((i) => !issuer || (i.issuer === 'hdb' ? 'hdb' : 'bella') === issuer)
     .filter((i) => { const day = i.invoice_date.slice(0, 10); return (!from || day >= from) && (!to || day <= to) })
     .sort((a, b) => a.invoice_date.slice(0, 10).localeCompare(b.invoice_date.slice(0, 10)) || a.number.localeCompare(b.number))
-  const byInvoice = new Map<string, InvoiceLine[]>()
-  for (const l of s.invoice_lines) (byInvoice.get(l.invoice_id) ?? byInvoice.set(l.invoice_id, []).get(l.invoice_id)!).push(l)
   const productOfLine = (l: InvoiceLine) => {
     const viaDelivery = s.sales_order_lines.find((x) => x.id === s.delivery_lines.find((y) => y.id === l.delivery_line_id)?.sales_order_line_id)?.product_id
     if (viaDelivery) return s.products.find((p) => p.id === viaDelivery)
     return l.article_number ? s.products.find((p) => p.sku === l.article_number || p.catalog_article_number === l.article_number) : undefined
   }
-  const rows: InvoicedArticleRow[] = []
-  for (const invoice of invoices) for (const line of byInvoice.get(invoice.id) ?? []) {
-    const product = productOfLine(line)
-    rows.push({
-      invoice, line, article_number: line.article_number || product?.sku || '', hdb_sku: product?.hdb_sku ?? '', description: line.description,
-      qty: line.qty, unit_price: line.unit_price, discount_pct: line.discount_pct, vat_rate: line.vat_rate,
-      total: round2(line.line_total), base: round2(line.line_total / (1 + line.vat_rate / 100)),
+  const rows: ControlRow[] = invoices.map((invoice) => {
+    const c = s.customers.find((x) => x.id === invoice.customer_id)
+    const lines = s.invoice_lines.filter((l) => l.invoice_id === invoice.id).map((line) => {
+      const product = productOfLine(line)
+      return { line, article_number: line.article_number || product?.sku || '', hdb_sku: product?.hdb_sku ?? '', description: line.description, qty: line.qty, unit_price: line.unit_price, discount_pct: line.discount_pct, vat_rate: line.vat_rate, total: round2(line.line_total) }
     })
-  }
-  const sums = new Map<string, InvoicedArticleSum>()
-  for (const r of rows) {
-    const key = r.article_number || `~${r.description}`
-    const x = sums.get(key) ?? { key, article_number: r.article_number, hdb_sku: r.hdb_sku, description: r.description, qty: 0, total: 0, base: 0 }
-    x.qty += r.qty; x.total = round2(x.total + r.total); x.base = round2(x.base + r.base)
-    sums.set(key, x)
-  }
-  const perArticle = [...sums.values()].sort((a, b) => (a.article_number || '~').localeCompare(b.article_number || '~') || a.description.localeCompare(b.description))
-  const sum = (pick: (r: InvoicedArticleRow) => number) => round2(rows.reduce((n, r) => n + pick(r), 0))
-  return { rows, perArticle, invoices: invoices.length, qty: rows.reduce((n, r) => n + r.qty, 0), base: sum((r) => r.base), total: sum((r) => r.total) }
+    const pays = s.payments.filter((p) => p.invoice_id === invoice.id)
+    const sum = (f: (m: string) => boolean) => round2(pays.filter((p) => f(p.method)).reduce((n, p) => n + p.amount, 0))
+    const pin = sum((m) => m === 'pin'); const contant = sum((m) => m === 'contant'); const overig = sum((m) => m !== 'pin' && m !== 'contant')
+    const open = round2(invoice.total - invoice.deposit_settled - pin - contant - overig)
+    return { invoice, customer: c?.company || c?.name || '', lines, pin, contant, overig, open }
+  }).filter((r) => !method || Math.abs(r[method]) >= 0.005)
+  const total = (f: (r: ControlRow) => number) => round2(rows.reduce((n, r) => n + f(r), 0))
+  return { rows, total: total((r) => r.invoice.total), base: total((r) => r.invoice.base_amount), vat: total((r) => r.invoice.vat_amount), pin: total((r) => r.pin), contant: total((r) => r.contant), overig: total((r) => r.overig), open: total((r) => r.open) }
 }
 
 // Factuur-QR -------------------------------------------------------------------

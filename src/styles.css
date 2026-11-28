@@ -497,6 +497,20 @@ body.route-dragging, body.route-dragging * { cursor: grabbing !important; user-s
   .report-table { font-size: 8.5pt; }
 }
 
+/* Kassacontrole: bon openvouwen naar zijn regels (besluit Rick 28 november 2026) */
+.control-chev { vertical-align: -2px; margin-right: 4px; color: var(--muted); }
+.control-table tr.control-open > td { border-bottom-color: transparent; font-weight: 600; }
+.control-table tr.control-lines > td { padding: 0 6px 10px 24px; background: var(--surface-2); }
+.control-sub { width: 100%; border-collapse: collapse; font-size: .92em; }
+.control-sub th { color: var(--muted); font-weight: 500; text-align: left; padding: 6px 6px 3px; border-bottom: 1px solid var(--line); }
+.control-sub td { padding: 3px 6px; border-bottom: 1px solid var(--line); white-space: normal !important; }
+.control-sub th.num, .control-sub td.num { text-align: right; white-space: nowrap !important; }
+.control-sub tr.control-sum td { border-bottom: 0; color: var(--muted); }
+.control-sub tr.control-sum td.num { color: var(--fg); font-weight: 600; }
+.paper .control-table tr.control-lines > td { background: none; padding-left: 14px; }
+.paper .control-sub { font-size: 7.5pt; }
+.paper .control-table .report-customer { min-width: 30mm; }
+
 /* QR op de factuur: 30 x 30 mm is de kleinste toegestane maat */
 .tax-qr { flex: none; display: flex; flex-direction: column; gap: 2px; font-size: 7.5pt; color: var(--muted); }
 .tax-qr svg { display: block; width: 30mm; height: 30mm; }
