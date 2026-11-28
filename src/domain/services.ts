@@ -697,7 +697,7 @@ export async function sendSaleToShopify(db: Driver, invoiceId: string) {
   const s = await loadSnapshot(db)
   const inv = s.invoices.find((i) => i.id === invoiceId) ?? (fail(tx("Factuur niet gevonden.")) as never)
   if (!goesToShopify(inv)) fail(tx("Alleen kassaverkopen van HDB gaan naar Shopify."))
-  if (!shopifySendingOn(s.settings[0])) fail(tx("Versturen naar Shopify staat uit (Instellingen > Bedrijf en factuur > Kassa: HDB)."))
+  if (!shopifySendingOn(s.settings[0])) fail(tx("Versturen naar Shopify staat uit (Instellingen > Bedrijf > Kassa: HDB)."))
   let row = shopifyOrderOf(s, invoiceId)
   if (!row) {
     row = shopifyQueueRow(s, inv, s.settings[0])
@@ -710,7 +710,7 @@ export async function sendSaleToShopify(db: Driver, invoiceId: string) {
 /** Verstuurt wat in de wachtrij staat (of alleen deze rijen). Geeft de stand terug: 'demo' in de browserversie. */
 export async function pushToShopify(db: Driver, ids: string[] = []) {
   const s = await loadSnapshot(db)
-  if (!shopifySendingOn(s.settings[0])) fail(tx("Versturen naar Shopify staat uit (Instellingen > Bedrijf en factuur > Kassa: HDB)."))
+  if (!shopifySendingOn(s.settings[0])) fail(tx("Versturen naar Shopify staat uit (Instellingen > Bedrijf > Kassa: HDB)."))
   const todo = ids.length ? ids : shopifyBacklog(s).map((r) => r.id)
   if (!todo.length) return 'aangemaakt' as const
   try {

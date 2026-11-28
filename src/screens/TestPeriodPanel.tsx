@@ -7,7 +7,7 @@ import { useApp } from '../ui/app-context'
 import { Check, fmtDate, Modal, SelectField, TextField } from '../ui/kit'
 
 /**
- * Instellingen > Bedrijf en factuur: testperiode (opdracht Rick 13 november 2026). Tot Bella Flow echt live gaat in de
+ * Instellingen > Bedrijf: testperiode (opdracht Rick 13 november 2026). Tot Bella Flow echt live gaat in de
  * winkel kan alles wat tijdens het testen ontstond gewist worden; elke reeks begint daarna weer bij 0001. Live zetten
  * sluit de testperiode af. Beide met het woord intypen en een tweede bevestiging.
  */

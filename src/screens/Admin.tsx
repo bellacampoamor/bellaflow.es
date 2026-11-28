@@ -19,7 +19,9 @@ import { mailsAutomatically } from '../domain/mailSettings'
 import { simplifiedPrint, type SimplifiedPrint } from '../domain/receipt'
 
 // Geen tabblad Producten: de producten zijn de artikelen uit de catalogi van de leveranciers, met een eigen artikelnummer.
-type Tab = 'magazijnen' | 'leveranciers' | 'toeslagen' | 'klanten' | 'medewerkers' | 'bedrijf'
+type Tab = 'magazijnen' | 'leveranciers' | 'toeslagen' | 'klanten' | 'medewerkers' | 'bedrijf' | 'documenten'
+/** Tabbladen die je rechtstreeks opent met #instellingen-<tabblad>, bijv. #instellingen-documenten. */
+const DIRECT_TABS: Tab[] = ['magazijnen', 'leveranciers', 'toeslagen', 'klanten', 'medewerkers', 'bedrijf', 'documenten']
 
 const NEW = {
   warehouse: { code: '', name: '', kind: 'magazijn', address: '', postal_code: '', city: '', phone: '', contact_name: '', receives_goods: true, ships_goods: true, is_active: true, latitude: null, longitude: null, is_route_origin: false } as Omit<Warehouse, 'id'>,
@@ -27,11 +29,11 @@ const NEW = {
   customer: { kind: 'particulier', name: '', company: '', tax_id: '', email: '', phone: '', language: 'es', address: '', postal_code: '', city: '', province: 'Alicante', country: 'España', notes: '' } as Omit<Customer, 'id'>,
 }
 
-/** param: klant-<id> opent die klant (vanuit het zoekveld voor alles). */
+/** param: klant-<id> opent die klant (vanuit het zoekveld voor alles); een tabbladnaam opent dat tabblad. */
 export function Admin({ param = '' }: { param?: string }) {
   const { s, run, toast } = useApp()
   const openCustomer = param.startsWith('klant-') ? s.customers.find((c) => c.id === param.slice(6)) ?? null : null
-  const [tab, setTab] = useNavUi<Tab>('admin-tab', openCustomer ? 'klanten' : 'magazijnen')
+  const [tab, setTab] = useNavUi<Tab>('admin-tab', openCustomer ? 'klanten' : DIRECT_TABS.includes(param as Tab) ? param as Tab : 'magazijnen')
   const [wh, setWh] = useState<(Omit<Warehouse, 'id'> & { id?: string }) | null>(null)
   const [su, setSu] = useState<(Omit<Supplier, 'id'> & { id?: string }) | null>(null)
   const [cu, setCu] = useState<(Omit<Customer, 'id'> & { id?: string }) | null>(openCustomer)
@@ -44,11 +46,11 @@ export function Admin({ param = '' }: { param?: string }) {
   return (
     <>
       <Head title={tx("Instellingen")} sub={tx("De vaste gegevens waar het hele proces op draait.")}>
-        {tab !== 'bedrijf' && tab !== 'toeslagen' && <button className="btn primary" onClick={addButton[tab][1]}><Plus size={16} />{addButton[tab][0]}</button>}
+        {tab in addButton && <button className="btn primary" onClick={addButton[tab][1]}><Plus size={16} />{addButton[tab][0]}</button>}
       </Head>
       <Tabs<Tab> value={tab} onChange={setTab} tabs={[
         { value: 'magazijnen', label: tx("Magazijnen"), n: s.warehouses.length },
-        { value: 'leveranciers', label: tx("Leveranciers"), n: s.suppliers.length }, { value: 'toeslagen', label: tx("Toeslagen") }, { value: 'klanten', label: tx("Klanten"), n: s.customers.length }, { value: 'medewerkers', label: tx("Medewerkers"), n: s.salespeople.length }, { value: 'bedrijf', label: tx("Bedrijf en factuur") },
+        { value: 'leveranciers', label: tx("Leveranciers"), n: s.suppliers.length }, { value: 'toeslagen', label: tx("Toeslagen") }, { value: 'klanten', label: tx("Klanten"), n: s.customers.length }, { value: 'medewerkers', label: tx("Medewerkers"), n: s.salespeople.length }, { value: 'bedrijf', label: tx("Bedrijf") }, { value: 'documenten', label: tx("Factuur en documenten") },
       ]} />
 
       {tab === 'magazijnen' && <section className="panel"><div className="table-wrap"><table>
@@ -75,6 +77,7 @@ export function Admin({ param = '' }: { param?: string }) {
 
       {tab === 'toeslagen' && <Surcharges />}
 
+      {/* Bedrijf en Factuur en documenten zijn aparte tabbladen (opdracht Rick 28 november 2026). */}
       {tab === 'bedrijf' && <div className="stack">
         <div className="cols-even same-height">
         <section className="panel section">
@@ -92,55 +95,6 @@ export function Admin({ param = '' }: { param?: string }) {
         </div>
         </section>
         <section className="panel section">
-        <h2>{tx("Factuur")}</h2>
-        <div className="form-grid">
-          <TextField className="span-2" label={tx("IBAN")} value={co.iban} onChange={(v) => setCo({ ...co, iban: v })} />
-          <NumberField label={tx("Betaaltermijn (dagen)")} value={co.payment_days} min={0} step="1" onChange={(v) => setCo({ ...co, payment_days: v })} />
-          <AreaField className="span-all" label={tx("Tekst onderaan de factuur")} value={co.invoice_footer} onChange={(v) => setCo({ ...co, invoice_footer: v })} />
-        </div>
-        </section>
-        </div>
-        <div className="cols-even same-height">
-        <section className="panel section">
-        <h2>{tx("Afleverbon")}</h2>
-        <p className="small muted">{tx("Bij Digitaal tekent de klant in de chauffeursapp en wordt de bezorging daarmee afgemeld. Dit geldt voor het eigen bezorgteam; bij een vervoerder blijft de bon op papier.")}</p>
-        <div className="form-grid">
-          <SelectField label={tx("Soort afleverbon")} value={co.delivery_note_mode ?? 'papier'} onChange={(v: Settings['delivery_note_mode']) => setCo({ ...co, delivery_note_mode: v })} options={[{ value: 'papier', label: tx("Papier, geprint") }, { value: 'digitaal', label: tx("Digitaal, in de chauffeursapp") }]} />
-        </div>
-        </section>
-        <section className="panel section">
-        <h2>{tx("Taal van documenten")}</h2>
-        <p className="small muted">{tx("Kies per document in welke taal het wordt afgedrukt. Productnamen blijven zoals ze zijn ingevoerd.")}</p>
-        <div className="form-grid">
-          <SelectField label={tx("Inkooporder")} value={co.language_purchase_order ?? 'nl'} onChange={(v: Language) => setCo({ ...co, language_purchase_order: v })} options={[{ value: 'nl', label: tx("Nederlands") }, { value: 'en', label: tx("Engels") }, { value: 'es', label: tx("Spaans") }]} />
-          <SelectField label={tx("Lijsten (factuuroverzicht)")} value={co.language_lists ?? 'scherm'} onChange={(v: ListLanguage) => setCo({ ...co, language_lists: v })} options={[{ value: 'scherm', label: tx("Schermtaal") }, { value: 'nl', label: tx("Nederlands") }, { value: 'en', label: tx("Engels") }, { value: 'es', label: tx("Spaans") }]} />
-          {([['language_sales_order', tx("Verkooporder")], ['language_delivery_note', tx("Afleverbon")], ['language_invoice', tx("Factuur")], ['language_invoice_simplified', tx("Eenvoudige factuur (kassa)")]] as const).map(([field, label]) => (
-            <SelectField key={field} label={label} value={co[field] ?? (field === 'language_invoice_simplified' ? 'es' : 'klant')} onChange={(v: DocumentLanguage) => setCo({ ...co, [field]: v })} options={[{ value: 'klant', label: tx("Taal van de klant") }, { value: 'es', label: tx("Spaans") }, { value: 'en', label: tx("Engels") }, { value: 'nl', label: tx("Nederlands") }]} />
-          ))}
-        </div>
-        </section>
-        </div>
-        <section className="panel section">
-        <h2>{tx("Mailen aan de klant")}</h2>
-        <p className="small muted">{tx("Kies welke documenten Bella Flow automatisch naar het e-mailadres van de klant mailt, als pdf en in de taal van de klant. Staat een document uit, dan gaat het niet vanzelf de deur uit; met de hand mailen vanaf het document blijft mogelijk.")}</p>
-        <div className="mail-docs">
-          {([['mail_sales_order', tx("Verkooporder"), tx("Na aanmaken of bevestigen, met prijzen. Niet bij afrekenen aan de kassa.")], ['mail_invoice_simplified', tx("Eenvoudige factuur"), tx("Na afrekenen aan de Kassa.")], ['mail_invoice', tx("Factuur"), tx("Na Afrekenen, factureren en meegeven op een verkooporder.")], ['mail_signed_note', tx("Afleverbon getekend"), tx("Na tekenen in de chauffeursapp.")]] as const).map(([field, label, hint]) => (
-            <div key={field}><Check label={label} checked={mailsAutomatically(co, field)} onChange={(v) => setCo({ ...co, [field]: v })} /><div className="small muted">{hint}</div></div>
-          ))}
-        </div>
-        <div className="form-grid" style={{ marginTop: 12 }}>
-          <TextField className="span-2" label={tx("Winkel e-mail")} type="email" value={co.shop_email ?? ''} onChange={(v) => setCo({ ...co, shop_email: v })} hint={tx("Afzender en antwoordadres; krijgt een bcc van elk gemaild document.")} />
-        </div>
-        </section>
-        <section className="panel section">
-        <h2>{tx("Kassa: afdrukken")}</h2>
-        <p className="small muted">{tx("Kies hoe de eenvoudige factuur van de kassa uit de printer komt: op A4 of als kassabon op een thermische bonprinter met rollen van 80 mm. Geldt ook voor retouren aan de kassa. Gewone facturen blijven A4, de gemailde pdf ook.")}</p>
-        <div className="form-grid">
-          <SelectField label={tx("Eenvoudige factuur afdrukken")} value={simplifiedPrint(co)} onChange={(v: SimplifiedPrint) => setCo({ ...co, print_invoice_simplified: v })} options={[{ value: 'a4', label: tx("Eenvoudige factuur op A4") }, { value: 'bon80', label: tx("Kassabon, thermische printer 80 mm") }]} hint={simplifiedPrint(co) === 'bon80' ? tx("Kies in het afdrukvenster de bonprinter, papierformaat 80 mm en marges Geen.") : undefined} />
-        </div>
-        </section>
-        <div className="cols-even same-height">
-        <section className="panel section">
         <h2>{tx("Kassa: Bella Outdoor and Furnishing")}</h2>
         <p className="small muted">{tx("Logo linksboven en klein beeldmerk onderaan op de eenvoudige factuur van Bella. De bedrijfsgegevens komen uit Bedrijfsgegevens hierboven.")}</p>
         <div className="form-grid">
@@ -148,6 +102,7 @@ export function Admin({ param = '' }: { param?: string }) {
           <LogoUpload label={tx("Beeldmerk")} value={co.mark_bella ?? BELLA_DEFAULTS.mark_bella} onChange={(v) => setCo({ ...co, mark_bella: v })} max={300} />
         </div>
         </section>
+        </div>
         <section className="panel section">
         <h2>{tx("Kassa: Handmade Bali Treasures SL (HDB)")}</h2>
         <p className="small muted">{tx("Tweede bedrijf aan de kassa (HomeDecoBali), buiten de boekhouding van Bella. Deze gegevens staan onderaan de eenvoudige factuur van HDB.")}</p>
@@ -173,7 +128,60 @@ export function Admin({ param = '' }: { param?: string }) {
           <TextField label={tx("Naam van de winkel in Shopify")} value={co.hdb_shopify_store ?? ''} onChange={(v) => setCo({ ...co, hdb_shopify_store: v.trim() })} hint={tx("Voor de links naar de bestelling: admin.shopify.com/store/{0}", co.hdb_shopify_store || '…')} />
         </div>
         </section>
+        <TestPeriodPanel />
+        <div className="sticky-save"><button className="btn primary" onClick={() => { const { id: _i, ...patch } = co; run((db) => saveSettings(db, patch), tx("Bedrijfsgegevens opgeslagen")) }}>{tx("Opslaan")}</button></div>
+      </div>}
+
+      {tab === 'documenten' && <div className="stack">
+        <div className="cols-even same-height">
+        <section className="panel section">
+        <h2>{tx("Factuur")}</h2>
+        <div className="form-grid">
+          <TextField className="span-2" label={tx("IBAN")} value={co.iban} onChange={(v) => setCo({ ...co, iban: v })} />
+          <NumberField label={tx("Betaaltermijn (dagen)")} value={co.payment_days} min={0} step="1" onChange={(v) => setCo({ ...co, payment_days: v })} />
+          <AreaField className="span-all" label={tx("Tekst onderaan de factuur")} value={co.invoice_footer} onChange={(v) => setCo({ ...co, invoice_footer: v })} />
         </div>
+        </section>
+        <section className="panel section">
+        <h2>{tx("Afleverbon")}</h2>
+        <p className="small muted">{tx("Bij Digitaal tekent de klant in de chauffeursapp en wordt de bezorging daarmee afgemeld. Dit geldt voor het eigen bezorgteam; bij een vervoerder blijft de bon op papier.")}</p>
+        <div className="form-grid">
+          <SelectField label={tx("Soort afleverbon")} value={co.delivery_note_mode ?? 'papier'} onChange={(v: Settings['delivery_note_mode']) => setCo({ ...co, delivery_note_mode: v })} options={[{ value: 'papier', label: tx("Papier, geprint") }, { value: 'digitaal', label: tx("Digitaal, in de chauffeursapp") }]} />
+        </div>
+        </section>
+        </div>
+        <div className="cols-even same-height">
+        <section className="panel section">
+        <h2>{tx("Taal van documenten")}</h2>
+        <p className="small muted">{tx("Kies per document in welke taal het wordt afgedrukt. Productnamen blijven zoals ze zijn ingevoerd.")}</p>
+        <div className="form-grid">
+          <SelectField label={tx("Inkooporder")} value={co.language_purchase_order ?? 'nl'} onChange={(v: Language) => setCo({ ...co, language_purchase_order: v })} options={[{ value: 'nl', label: tx("Nederlands") }, { value: 'en', label: tx("Engels") }, { value: 'es', label: tx("Spaans") }]} />
+          <SelectField label={tx("Lijsten (factuuroverzicht)")} value={co.language_lists ?? 'scherm'} onChange={(v: ListLanguage) => setCo({ ...co, language_lists: v })} options={[{ value: 'scherm', label: tx("Schermtaal") }, { value: 'nl', label: tx("Nederlands") }, { value: 'en', label: tx("Engels") }, { value: 'es', label: tx("Spaans") }]} />
+          {([['language_sales_order', tx("Verkooporder")], ['language_delivery_note', tx("Afleverbon")], ['language_invoice', tx("Factuur")], ['language_invoice_simplified', tx("Eenvoudige factuur (kassa)")]] as const).map(([field, label]) => (
+            <SelectField key={field} label={label} value={co[field] ?? (field === 'language_invoice_simplified' ? 'es' : 'klant')} onChange={(v: DocumentLanguage) => setCo({ ...co, [field]: v })} options={[{ value: 'klant', label: tx("Taal van de klant") }, { value: 'es', label: tx("Spaans") }, { value: 'en', label: tx("Engels") }, { value: 'nl', label: tx("Nederlands") }]} />
+          ))}
+        </div>
+        </section>
+        <section className="panel section">
+        <h2>{tx("Kassa: afdrukken")}</h2>
+        <p className="small muted">{tx("Kies hoe de eenvoudige factuur van de kassa uit de printer komt: op A4 of als kassabon op een thermische bonprinter met rollen van 80 mm. Geldt ook voor retouren aan de kassa. Gewone facturen blijven A4, de gemailde pdf ook.")}</p>
+        <div className="form-grid">
+          <SelectField label={tx("Eenvoudige factuur afdrukken")} value={simplifiedPrint(co)} onChange={(v: SimplifiedPrint) => setCo({ ...co, print_invoice_simplified: v })} options={[{ value: 'a4', label: tx("Eenvoudige factuur op A4") }, { value: 'bon80', label: tx("Kassabon, thermische printer 80 mm") }]} hint={simplifiedPrint(co) === 'bon80' ? tx("Kies in het afdrukvenster de bonprinter, papierformaat 80 mm en marges Geen.") : undefined} />
+        </div>
+        </section>
+        </div>
+        <section className="panel section">
+        <h2>{tx("Mailen aan de klant")}</h2>
+        <p className="small muted">{tx("Kies welke documenten Bella Flow automatisch naar het e-mailadres van de klant mailt, als pdf en in de taal van de klant. Staat een document uit, dan gaat het niet vanzelf de deur uit; met de hand mailen vanaf het document blijft mogelijk.")}</p>
+        <div className="mail-docs">
+          {([['mail_sales_order', tx("Verkooporder"), tx("Na aanmaken of bevestigen, met prijzen. Niet bij afrekenen aan de kassa.")], ['mail_invoice_simplified', tx("Eenvoudige factuur"), tx("Na afrekenen aan de Kassa.")], ['mail_invoice', tx("Factuur"), tx("Na Afrekenen, factureren en meegeven op een verkooporder.")], ['mail_signed_note', tx("Afleverbon getekend"), tx("Na tekenen in de chauffeursapp.")]] as const).map(([field, label, hint]) => (
+            <div key={field}><Check label={label} checked={mailsAutomatically(co, field)} onChange={(v) => setCo({ ...co, [field]: v })} /><div className="small muted">{hint}</div></div>
+          ))}
+        </div>
+        <div className="form-grid" style={{ marginTop: 12 }}>
+          <TextField className="span-2" label={tx("Winkel e-mail")} type="email" value={co.shop_email ?? ''} onChange={(v) => setCo({ ...co, shop_email: v })} hint={tx("Afzender en antwoordadres; krijgt een bcc van elk gemaild document.")} />
+        </div>
+        </section>
         <section className="panel section">
         <h2>{tx("Documentnummers")}</h2>
         <p className="small muted">{tx("Nummers bestaan uit voorvoegsel, jaar en teller. Een nieuw voorvoegsel geldt voor nieuwe documenten en de teller loopt door. Bestaande documenten houden hun nummer.")}</p>
@@ -183,9 +191,8 @@ export function Admin({ param = '' }: { param?: string }) {
           ))}
         </div>
         </section>
-        <TestPeriodPanel />
         <YearClosingPanel />
-        <div className="sticky-save"><button className="btn primary" onClick={() => { const { id: _i, ...patch } = co; run((db) => saveSettings(db, patch), tx("Bedrijfsgegevens opgeslagen")) }}>{tx("Opslaan")}</button></div>
+        <div className="sticky-save"><button className="btn primary" onClick={() => { const { id: _i, ...patch } = co; run((db) => saveSettings(db, patch), tx("Instellingen opgeslagen")) }}>{tx("Opslaan")}</button></div>
       </div>}
 
       {se && <Modal title={se.id ? se.name : tx("Medewerker toevoegen")} onClose={() => setSe(null)} footer={<>

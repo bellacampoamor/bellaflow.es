@@ -5,14 +5,14 @@ export type HelpTopic =
   | 'start' | 'zoeken' | 'overzicht' | 'kassa'
   | 'verkooporders' | 'verkooporder-maken' | 'verkooporder' | 'levering' | 'afleverbon' | 'facturatie' | 'crediteren'
   | 'inkooporders' | 'inkooporder-maken' | 'omzetten' | 'afdrukken-versturen' | 'gepland-transport' | 'ontvangst'
-  | 'voorraad' | 'rapportage' | 'kassabeheer' | 'catalogi' | 'instellingen' | 'bedrijf-factuur'
+  | 'voorraad' | 'rapportage' | 'kassabeheer' | 'catalogi' | 'instellingen' | 'bedrijf' | 'documenten'
 
 /** Volgorde van de handleiding: het hoofdmenu van links naar rechts, binnen een menu de flow. */
 export const HELP_ORDER: HelpTopic[] = [
   'start', 'overzicht', 'kassa',
   'verkooporders', 'verkooporder-maken', 'verkooporder', 'levering', 'afleverbon', 'facturatie', 'crediteren',
   'inkooporders', 'inkooporder-maken', 'omzetten', 'afdrukken-versturen', 'gepland-transport', 'ontvangst',
-  'voorraad', 'zoeken', 'rapportage', 'kassabeheer', 'catalogi', 'instellingen', 'bedrijf-factuur',
+  'voorraad', 'zoeken', 'rapportage', 'kassabeheer', 'catalogi', 'instellingen', 'bedrijf', 'documenten',
 ]
 
 /** Context die niet in de hash staat: het open tabblad onder Instellingen. */
@@ -47,8 +47,11 @@ export function helpTopicFor(hash: string, ctx: HelpContext = {}): HelpTopic {
     case 'kassabeheer': return 'kassabeheer'
     case 'catalogi': return 'catalogi'
     case 'voorraad': return 'voorraad'
-    case 'instellingen': case 'beheer':
-      return ctx.adminTab === 'bedrijf' ? 'bedrijf-factuur' : 'instellingen'
+    case 'instellingen': case 'beheer': {
+      // Het open tabblad, anders het tabblad uit het adres (#instellingen-documenten).
+      const tab = ctx.adminTab || param
+      return tab === 'bedrijf' ? 'bedrijf' : tab === 'documenten' ? 'documenten' : 'instellingen'
+    }
     default: return 'start'
   }
 }

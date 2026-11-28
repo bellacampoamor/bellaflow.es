@@ -21,7 +21,10 @@ describe('Hulp per scherm (F1)', () => {
     for (const [hash, topic] of cases) expect([hash, helpTopicFor(hash)]).toEqual([hash, topic])
   })
   it('kiest onder Instellingen het onderwerp van het open tabblad', () => {
-    expect(helpTopicFor('instellingen', { adminTab: 'bedrijf' })).toBe('bedrijf-factuur')
+    expect(helpTopicFor('instellingen', { adminTab: 'bedrijf' })).toBe('bedrijf')
+    expect(helpTopicFor('instellingen', { adminTab: 'documenten' })).toBe('documenten')
+    expect(helpTopicFor('instellingen-documenten')).toBe('documenten')
+    expect(helpTopicFor('instellingen-bedrijf')).toBe('bedrijf')
     expect(helpTopicFor('instellingen', { adminTab: 'klanten' })).toBe('instellingen')
   })
   it('heeft voor elk onderwerp een pagina, en elke verwijzing bestaat', () => {

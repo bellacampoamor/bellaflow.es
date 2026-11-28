@@ -9,7 +9,7 @@ import { useApp } from '../ui/app-context'
 import { Empty, fmtDate, Modal, Pill, SelectField, TextField } from '../ui/kit'
 
 /**
- * Instellingen > Bedrijf en factuur: jaarafsluiting (opdracht Rick 13 november 2026). Het open boekjaar bepaalt het jaar
+ * Instellingen > Factuur en documenten: jaarafsluiting (opdracht Rick 13 november 2026). Het open boekjaar bepaalt het jaar
  * in elk nieuw documentnummer. Afsluiten zet het boekjaar één verder: elke reeks begint weer bij 0001. Verregaand, dus
  * het jaar intypen én een tweede bevestiging. De laatst gebruikte nummers liggen vast; terugdraaien kan zolang het
  * nieuwe jaar nog geen nummer heeft uitgegeven.
