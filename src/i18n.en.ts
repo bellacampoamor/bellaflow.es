@@ -536,6 +536,7 @@ export const en: Record<string, string> = {
   "Uit magazijn": "From warehouse",
   "Uit voorraad": "From stock",
   "Uit voorraad. Meenemen of direct verzenden.": "From stock. Take along or ship straight away.",
+  "Je bent na {0} uur automatisch uitgelogd. Log opnieuw in.": "You were logged out automatically after {0} hours. Please log in again.",
   "Uitloggen": "Log out",
   "Uitvoering": "Finish",
   "Van": "From",

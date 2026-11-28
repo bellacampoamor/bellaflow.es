@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { StrictMode, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { App } from './App'
@@ -6,6 +6,7 @@ import { LocalDriver } from './data/localDriver'
 import { createSupabase, SupabaseDriver } from './data/supabaseDriver'
 import { renameOldSuppliers, restoreSettings, restoreSuppliers, seedDemo, upgradeSettings } from './domain/demo'
 import { importShowroom, importShowroomDetails, syncCatalogArticles } from './domain/services'
+import { SESSION_MAX_HOURS, sessionMsLeft, signedInAt } from './domain/session'
 import { AppProvider } from './ui/app-context'
 import { LogoFull } from './ui/kit'
 import './styles.css'
@@ -92,7 +93,7 @@ function PasswordInput({ id, value, onChange, autoComplete }: { id: string; valu
 }
 
 /** Inloggen met e-mailadres en wachtwoord, met "Wachtwoord vergeten?" (mail met een link om een nieuw wachtwoord te kiezen). */
-function LoginForm({ sb }: { sb: SupabaseClient }) {
+function LoginForm({ sb, notice }: { sb: SupabaseClient; notice?: string }) {
   const [mode, setMode] = useState<'login' | 'forgot' | 'sent'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -118,6 +119,7 @@ function LoginForm({ sb }: { sb: SupabaseClient }) {
   )
   return (
     <LoginShell onSubmit={submit}>
+      {notice && mode === 'login' && <div className="note warn">{notice}</div>}
       {mode === 'forgot' && <p className="small muted" style={{ margin: 0 }}>{tx("Vul je e-mailadres in. Je krijgt een mail met een link om een nieuw wachtwoord te kiezen.")}</p>}
       {emailField}
       {mode === 'login' && <div className="field"><label htmlFor="login-pass">{tx("Wachtwoord")}</label><PasswordInput id="login-pass" autoComplete="current-password" value={password} onChange={setPassword} /></div>}
@@ -173,6 +175,26 @@ function SupabaseRoot({ sb }: { sb: SupabaseClient }) {
     })
     return () => data.subscription.unsubscribe()
   }, [sb])
+  // Automatisch uitloggen 4 uur na het inloggen. Elke 30 seconden en bij terugkeer naar het tabblad gecontroleerd,
+  // zodat ook een laptop die heeft geslapen meteen uitlogt.
+  const [expired, setExpired] = useState(false)
+  const token = session?.access_token
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const loginAt = useMemo(() => (session ? (signedInAt(session) ?? Date.now()) : null), [token])
+  useEffect(() => {
+    if (loginAt === null) return
+    setExpired(false)
+    const check = () => {
+      if (sessionMsLeft(loginAt, Date.now()) > 0) return
+      setExpired(true)
+      sb.auth.signOut()
+    }
+    check()
+    const timer = setInterval(check, 30_000)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check) }
+  }, [sb, loginAt])
   const uid = session?.user.id
   useEffect(() => {
     setRole(undefined); setRoleError('')
@@ -186,7 +208,7 @@ function SupabaseRoot({ sb }: { sb: SupabaseClient }) {
     return () => { off = true }
   }, [sb, uid])
   if (session === undefined) return <Loading />
-  if (!session) return <LoginForm sb={sb} />
+  if (!session) return <LoginForm sb={sb} notice={expired ? tx("Je bent na {0} uur automatisch uitgelogd. Log opnieuw in.", SESSION_MAX_HOURS) : undefined} />
   if (needPassword) return <SetPasswordForm sb={sb} email={session.user.email ?? ''} onDone={() => setNeedPassword(false)} />
   if (role === undefined) return <Loading />
   if (role === null) return (
