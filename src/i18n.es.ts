@@ -1831,6 +1831,7 @@ export const es: Record<string, string> = {
   "Je inlogaccount is niet gekoppeld aan een actieve medewerker. Vraag een beheerder om dit te regelen onder Beheer > Instellingen > Medewerkers.": "Tu cuenta no está vinculada a un empleado activo. Pide a un administrador que lo configure en Gestión > Ajustes > Empleados.",
   "Alleen een beheerder kan een andere medewerker kiezen.": "Solo un administrador puede elegir otro empleado.",
   "Instellingen zijn alleen voor een beheerder.": "Los ajustes son solo para administradores.",
+  "Rapportage is alleen voor administratie en beheerder.": "Los informes son solo para administración y administradores.",
   "Deze week": "Esta semana",
   "Alle bedrijven": "Todas las empresas",
   "Kassacontrole": "Control de caja",

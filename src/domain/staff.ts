@@ -31,9 +31,28 @@ export function staffChoice(people: Salesperson[], login: Login | null | undefin
 }
 
 /**
- * Mag de ingelogde medewerker Instellingen openen? Alleen een beheerder (besluit Rick 18 november 2026).
- * Zonder login (demo in de browser) wel.
+ * Rechten per rol (besluit Rick 28 november 2026). Overzicht, Kassa, Verkoop (ook Facturatie), Inkoop,
+ * Voorraad, Catalogi en de dagafsluiting zijn voor iedereen. Daarnaast:
+ * - rapportage: Rapportage (ook Archief en Leverbaar) — Administratie en Beheerder
+ * - kassaoverzicht: Beheer > Kassa > Factuuroverzicht kassa — Administratie en Beheerder
+ * - voorraadcorrectie: voorraad corrigeren (verhuizen mag iedereen) — Administratie en Beheerder
+ * - instellingen: Instellingen, met jaarafsluiting en testgegevens wissen — alleen Beheerder
+ * Zonder login (demo in de browser) mag alles. Een onbekende rol krijgt de rechten van een Verkoper.
  */
+export type Right = 'rapportage' | 'kassaoverzicht' | 'voorraadcorrectie' | 'instellingen'
+export const ROLE_RIGHTS: Record<StaffRole, Right[]> = {
+  verkoper: [],
+  administratie: ['rapportage', 'kassaoverzicht', 'voorraadcorrectie'],
+  beheerder: ['rapportage', 'kassaoverzicht', 'voorraadcorrectie', 'instellingen'],
+}
+
+export function can(login: Login | null | undefined, right: Right): boolean {
+  if (!login) return true
+  const role: StaffRole = isStaffRole(login.role) ? login.role : 'verkoper'
+  return ROLE_RIGHTS[role].includes(right)
+}
+
+/** Mag de ingelogde medewerker Instellingen openen? Alleen een beheerder (besluit Rick 18 november 2026). */
 export function canOpenSettings(login: Login | null | undefined): boolean {
-  return !login || login.role === 'beheerder'
+  return can(login, 'instellingen')
 }

@@ -3,7 +3,7 @@ import { BookOpen, Calculator, ChevronDown, FileBarChart, Headset, LogOut, Moon,
 import { parseOrdersParam } from './domain/orderFlow'
 import { parsePurchasesParam } from './domain/purchaseFlow'
 import { useApp, useHash } from './ui/app-context'
-import { canOpenSettings } from './domain/staff'
+import { can, type Login } from './domain/staff'
 import { Logo, Modal } from './ui/kit'
 import { Overview } from './screens/Overview'
 import { PurchaseDetail, PurchaseForm, Purchases } from './screens/Purchases'
@@ -129,14 +129,14 @@ export function App({ onResetDemo, onSignOut }: { onResetDemo?: () => Promise<vo
             <button className="btn-toggle" onClick={toggleTheme}>{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}{theme === 'dark' ? tx("Dagstand") : tx("Nachtstand")}</button>
             <HelpButton hash={hash} />
             <button className="btn-toggle" aria-label={tx("Contact en support")} title={tx("Contact en support")} onClick={() => setSupport(true)}><Headset size={18} /></button>
-            <AdminMenu screen={screen} settings={canOpenSettings(login)} />
+            <AdminMenu screen={screen} login={login} />
             {onSignOut && <a href="#overzicht" className="btn-toggle" onClick={onSignOut} aria-label={tx("Uitloggen")} title={tx("Uitloggen")}><LogOut size={18} /></a>}
           </nav>
         </div>
       </header>
       <main className="wrap" data-screen={screen}>
         <div className="inner">
-          <Route screen={screen} param={param} settings={canOpenSettings(login)} />
+          <Route screen={screen} param={param} login={login} />
         </div>
       </main>
       {support && (
@@ -161,7 +161,7 @@ export function App({ onResetDemo, onSignOut }: { onResetDemo?: () => Promise<vo
 // (het vroegere Beheer). Het uitklapvlak staat vast in beeld, zodat het op een telefoon niet wordt afgesneden
 // door het zijwaarts scrollende menu.
 const ADMIN_SCREENS = ['rapportage', 'archief', 'kassabeheer', 'catalogi', 'instellingen', 'beheer']
-function AdminMenu({ screen, settings }: { screen: string; settings: boolean }) {
+function AdminMenu({ screen, login }: { screen: string; login: Login | null }) {
   const [open, setOpen] = useState(false)
   const [pos, setPos] = useState({ top: 0, right: 0 })
   const btn = useRef<HTMLButtonElement>(null)
@@ -202,17 +202,27 @@ function AdminMenu({ screen, settings }: { screen: string; settings: boolean }) 
       </button>
       {open && (
         <div ref={box} className="admin-pop" role="menu" style={{ top: pos.top, right: pos.right }}>
-          {item('#rapportage', screen === 'rapportage' || screen === 'archief', <FileBarChart size={16} />, tx("Rapportage"))}
-          {item('#kassabeheer', screen === 'kassabeheer', <Calculator size={16} />, tx("Kassa"))}
+          {can(login, 'rapportage') && item('#rapportage', screen === 'rapportage' || screen === 'archief', <FileBarChart size={16} />, tx("Rapportage"))}
+          {item(can(login, 'kassaoverzicht') ? '#kassabeheer' : '#kassabeheer-dagafsluiting', screen === 'kassabeheer', <Calculator size={16} />, tx("Kassa"))}
           {item('#catalogi', screen === 'catalogi', <BookOpen size={16} />, tx("Catalogi"))}
-          {settings && item('#instellingen', screen === 'instellingen' || screen === 'beheer', <Settings2 size={16} />, tx("Instellingen"))}
+          {can(login, 'instellingen') && item('#instellingen', screen === 'instellingen' || screen === 'beheer', <Settings2 size={16} />, tx("Instellingen"))}
         </div>
       )}
     </>
   )
 }
 
-function Route({ screen, param, settings }: { screen: string; param: string; settings: boolean }) {
+function NoAccess({ text }: { text: string }) {
+  return (
+    <div className="panel">
+      <p>{text} <a href="#overzicht">{tx("Ga naar het overzicht")}</a>.</p>
+    </div>
+  )
+}
+
+function Route({ screen, param, login }: { screen: string; param: string; login: Login | null }) {
+  // Rechten per rol (besluit Rick 28 november 2026), zie can() in src/domain/staff.ts.
+  const noReports = <NoAccess text={tx("Rapportage is alleen voor administratie en beheerder.")} />
   switch (screen) {
     case 'overzicht': return <Overview />
     case 'kassa': return <Pos />
@@ -228,17 +238,13 @@ function Route({ screen, param, settings }: { screen: string; param: string; set
     case 'levering': return param.startsWith('print-') ? <DeliveryNote key={param} id={param.slice(6)} autoPrint /> : param.startsWith('archief-') ? <DeliveryNote key={param} id={param.slice(8)} fromArchive /> : param.startsWith('naar-') ? <Deliveries key={param} focus={param.slice(5)} /> : param ? <DeliveryNote key={param} id={param} /> : <Deliveries />
     case 'facturatie': return param.startsWith('crediteren-') ? <CreditForm key={param} invoiceId={param.slice(11)} /> : param.startsWith('print-') ? <InvoiceDetail key={param} id={param.slice(6)} autoPrint /> : param.startsWith('naar-') ? <Invoices key={param} focus={param.slice(5)} /> : param ? <InvoiceDetail key={param} id={param} /> : <Invoices />
     // Het factuuroverzicht van de kassa staat sinds 8 november 2026 onder Beheer > Kassa; de oude link werkt nog.
-    case 'rapportage': return param === 'kassa' ? <KassaAdmin key={param} tab="overzicht" /> : <Reports key={param} tab={param === 'leverbaar' ? 'leverbaar' : param === 'kassacontrole' || param === 'artikelen' ? 'kassacontrole' : 'facturen'} />
-    case 'kassabeheer': return <KassaAdmin key={param} tab={param === 'dagafsluiting' ? 'dagafsluiting' : 'overzicht'} />
-    case 'archief': return <Reports tab="archief" />
+    case 'rapportage': return !can(login, 'rapportage') ? noReports : param === 'kassa' ? <KassaAdmin key={param} tab="overzicht" /> : <Reports key={param} tab={param === 'leverbaar' ? 'leverbaar' : param === 'kassacontrole' || param === 'artikelen' ? 'kassacontrole' : 'facturen'} />
+    case 'kassabeheer': return <KassaAdmin key={param} tab={param === 'dagafsluiting' || !can(login, 'kassaoverzicht') ? 'dagafsluiting' : 'overzicht'} overview={can(login, 'kassaoverzicht')} />
+    case 'archief': return can(login, 'rapportage') ? <Reports tab="archief" /> : noReports
     case 'catalogi': return <Catalogs supplierId={param} />
     case 'voorraad': return <Stock />
     case 'instellingen':
-    case 'beheer': return settings ? <Admin key={param} param={param} /> : (
-      <div className="panel">
-        <p>{tx("Instellingen zijn alleen voor een beheerder.")} <a href="#overzicht">{tx("Ga naar het overzicht")}</a>.</p>
-      </div>
-    )
+    case 'beheer': return can(login, 'instellingen') ? <Admin key={param} param={param} /> : <NoAccess text={tx("Instellingen zijn alleen voor een beheerder.")} />
     default: return (
       <div className="panel">
         <WarehouseIcon size={20} />

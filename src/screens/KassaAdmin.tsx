@@ -18,7 +18,8 @@ const POS_USER_KEY = 'bella-flow-pos-user'
 const stamp = (iso: string) => { const d = new Date(iso); const p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}` }
 
 /** Beheer > Kassa: het factuuroverzicht van de kassa en de dagafsluiting met kasopmaak, per bedrijf. */
-export function KassaAdmin({ tab }: { tab: KassaTab }) {
+/** overview = false: alleen de dagafsluiting (Verkoper, besluit Rick 28 november 2026). */
+export function KassaAdmin({ tab, overview = true }: { tab: KassaTab; overview?: boolean }) {
   return (
     <>
       <Head title={tx("Kassa")} sub={tab === 'dagafsluiting'
@@ -27,7 +28,7 @@ export function KassaAdmin({ tab }: { tab: KassaTab }) {
         {tab === 'overzicht' && <button className="btn primary" onClick={() => window.print()}><Printer size={16} />{tx("Afdrukken of PDF")}</button>}
       </Head>
       <div className="no-print">
-        <Tabs<KassaTab> value={tab} onChange={(v) => go(v === 'dagafsluiting' ? 'kassabeheer-dagafsluiting' : 'kassabeheer')} tabs={[{ value: 'overzicht', label: tx("Factuuroverzicht kassa") }, { value: 'dagafsluiting', label: tx("Dagafsluiting") }]} />
+        {overview && <Tabs<KassaTab> value={tab} onChange={(v) => go(v === 'dagafsluiting' ? 'kassabeheer-dagafsluiting' : 'kassabeheer')} tabs={[{ value: 'overzicht', label: tx("Factuuroverzicht kassa") }, { value: 'dagafsluiting', label: tx("Dagafsluiting") }]} />}
       </div>
       {tab === 'overzicht' ? <InvoiceList kassa /> : <DayClose />}
     </>

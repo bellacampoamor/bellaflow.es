@@ -88,3 +88,26 @@ describe('Instellingen alleen voor een beheerder (besluit Rick 18 november 2026)
     expect(canOpenSettings({ userId: 'u', email: '', role: 'administratie' })).toBe(false)
   })
 })
+
+describe('Rechten per rol (besluit Rick 28 november 2026)', () => {
+  const as = (role: string | null) => ({ userId: 'u', email: '', role })
+  it('verkoper: geen rapportage, geen factuuroverzicht kassa, geen voorraadcorrectie, geen instellingen', async () => {
+    const { can } = await import('../src/domain/staff')
+    for (const r of ['rapportage', 'kassaoverzicht', 'voorraadcorrectie', 'instellingen'] as const) expect(can(as('verkoper'), r)).toBe(false)
+  })
+  it('administratie: alles behalve instellingen', async () => {
+    const { can } = await import('../src/domain/staff')
+    expect(can(as('administratie'), 'rapportage')).toBe(true)
+    expect(can(as('administratie'), 'kassaoverzicht')).toBe(true)
+    expect(can(as('administratie'), 'voorraadcorrectie')).toBe(true)
+    expect(can(as('administratie'), 'instellingen')).toBe(false)
+  })
+  it('beheerder en demo zonder login: alles; onbekende rol telt als verkoper', async () => {
+    const { can } = await import('../src/domain/staff')
+    for (const r of ['rapportage', 'kassaoverzicht', 'voorraadcorrectie', 'instellingen'] as const) {
+      expect(can(as('beheerder'), r)).toBe(true)
+      expect(can(null, r)).toBe(true)
+      expect(can(as('onbekend'), r)).toBe(false)
+    }
+  })
+})

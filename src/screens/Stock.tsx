@@ -6,10 +6,12 @@ import { useApp } from '../ui/app-context'
 import { Combo, Empty, Field, fmtDate, Head, Modal, NumberField, Pill, SelectField, Sku, Tabs, TextField } from '../ui/kit'
 import { useNavUi } from '../ui/nav'
 import { isDummyProduct } from '../domain/pos'
+import { can } from '../domain/staff'
 import { tx } from '../i18n'
 
 export function Stock() {
-  const { s, run } = useApp()
+  const { s, run, login } = useApp()
+  const mayCorrect = can(login, 'voorraadcorrectie')
   const [tab, setTab] = useNavUi<'stand' | 'moves'>('tab', 'stand')
   const [q, setQ] = useNavUi('zoek', '')
   const [modal, setModal] = useState<'transfer' | 'correct' | null>(null)
@@ -37,7 +39,7 @@ export function Stock() {
   return (
     <>
       <Head title={tx("Voorraad")} sub={tx("Per product en per locatie: wat er ligt en wat daarvan vrij is. Vrij is aanwezig minus gereserveerd voor verkooporders.")}>
-        <button className="btn" onClick={() => openModal('correct')}><SlidersHorizontal size={16} />{tx("Correctie")}</button>
+        {mayCorrect && <button className="btn" onClick={() => openModal('correct')}><SlidersHorizontal size={16} />{tx("Correctie")}</button>}
         <button className="btn primary" onClick={() => openModal('transfer')}><ArrowLeftRight size={16} />{tx("Verhuizen")}</button>
       </Head>
       <section className="panel">

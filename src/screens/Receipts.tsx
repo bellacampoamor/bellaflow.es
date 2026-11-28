@@ -4,6 +4,7 @@ import { articleNo, inboundWarehouse, isDomesticShipment, openLinesOfShipments, 
 import { receiveGoods } from '../domain/services'
 import { tx } from '../i18n'
 import { go, useApp } from '../ui/app-context'
+import { can } from '../domain/staff'
 import { AreaField, Empty, NumInput, fmtDate, Head, Pill, Sku } from '../ui/kit'
 
 function TransportPicker({ value }: { value: string }) {
@@ -60,7 +61,7 @@ function SignalList({ transportId }: { transportId: string }) {
 }
 
 export function Receipts() {
-  const { s } = useApp()
+  const { s, login } = useApp()
   const today = todayISO()
   const expected = s.transports.filter((t) => t.status !== 'cancelled' && openLinesOnTransport(s, t.id).length > 0).sort((a, b) => a.arrival_date.localeCompare(b.arrival_date))
   const domestic = s.purchase_orders.filter((p) => p.status === 'open').map((po) => {
@@ -71,7 +72,7 @@ export function Receipts() {
   return (
     <>
       <Head title={tx("Goederenontvangst")} back={{ href: '#inkoop', label: tx("Inkooporders") }} sub={tx("Boek per transport in wat er binnenkomt, op de locatie waar het echt ligt. Eén regel mag over meerdere locaties verdeeld worden.")}>
-        <a className="btn" href="#rapportage-leverbaar">{tx("Welke verkooporders zijn leverbaar?")}</a>
+        {can(login, 'rapportage') && <a className="btn" href="#rapportage-leverbaar">{tx("Welke verkooporders zijn leverbaar?")}</a>}
       </Head>
       <TransportPicker value="" />
       <div className="stack">
@@ -135,7 +136,7 @@ let k = 1
 
 /** Inboeken per transport, of per inkooporder bij een leverancier in Spanje (zonder transport). */
 export function ReceiptForm({ transportId, purchaseOrderId }: { transportId?: string; purchaseOrderId?: string }) {
-  const { s, run } = useApp()
+  const { s, run, login } = useApp()
   const transport = transportId ? s.transports.find((t) => t.id === transportId) : undefined
   const po = purchaseOrderId ? s.purchase_orders.find((p) => p.id === purchaseOrderId) : undefined
   const openLines = () => transportId ? openLinesOnTransport(s, transportId) : openLinesOfShipments(s, s.inbound_shipments.filter((x) => x.purchase_order_id === purchaseOrderId && shipmentIsOpen(x)).map((x) => x.id))
@@ -160,7 +161,7 @@ export function ReceiptForm({ transportId, purchaseOrderId }: { transportId?: st
   const save = async () => {
     const ok = await run((db) => receiveGoods(db, { transport_id: transportId ?? null, received_date: todayISO(), delivery_note: '', received_by: '', notes, rows: rows.map(({ key: _k, ...r }) => r) }), tx("Goederen ingeboekt, voorraad bijgewerkt"))
     // Daarna de match: welke verkooporders kunnen nu worden afgeleverd.
-    if (ok) go('rapportage-leverbaar')
+    if (ok) go(can(login, 'rapportage') ? 'rapportage-leverbaar' : 'ontvangst')
   }
   return (
     <>
