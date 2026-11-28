@@ -1,5 +1,5 @@
 // Artikel zoeken in de verkooporder: alle catalogi tegelijk, of alleen de gekozen catalogi.
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Check, Plus } from 'lucide-react'
 import type { ArticleHit, CatalogArticle, CatalogListItem, Product } from '../data/types'
 import { categoryName, priceWithSurcharge } from '../domain/articles'
@@ -84,8 +84,21 @@ export function useFree() {
 
 type Row = { key: string; pick: ArticlePick; hit?: ArticleHit; product?: Product }
 
+/**
+ * Scanmodus (kassa): één veld voor scannen en zoeken. Enter zoekt eerst de code exact (etiket, artikelnummer, EAN);
+ * wordt die niet gevonden, dan kies je uit de lijst met treffers op nummer, naam en omschrijving.
+ */
+export interface ScanMode {
+  /** Exact zoeken op code; true als er een regel is toegevoegd. */
+  onCode: (code: string) => Promise<boolean>
+  /** Geen exacte code en geen treffers in de lijst. */
+  onNotFound: (code: string) => void
+  inputRef?: Ref<HTMLInputElement>
+  placeholder: string
+}
+
 /** Zoekveld voor één productregel: artikelen uit de catalogi, met eigen en leveranciersartikelnummer. */
-export function ArticleSearch({ id, label, sources, onPick }: { id?: string; label: string; sources: SearchSources; onPick: (p: ArticlePick) => void }) {
+export function ArticleSearch({ id, label, sources, onPick, scan }: { id?: string; label: string; sources: SearchSources; onPick: (p: ArticlePick) => void; scan?: ScanMode }) {
   const { s, db } = useApp()
   const free = useFree()
   const [q, setQ] = useState('')
@@ -97,6 +110,8 @@ export function ArticleSearch({ id, label, sources, onPick }: { id?: string; lab
   const ref = useRef<HTMLDivElement>(null)
   const seq = useRef(0)
   const [choose, setChoose] = useState<ArticleHit | null>(null)
+  // Scanmodus: Enter pakt de gemarkeerde treffer alleen als je met pijltjes of muis een treffer hebt aangewezen.
+  const [moved, setMoved] = useState(false)
 
   const supplierIds = useMemo(() => s.suppliers.map((x) => x.id).filter((x) => !sources.off.includes(x)), [s.suppliers, sources.off])
   const byNumber = useMemo(() => new Map(s.products.filter((p) => p.catalog_article_number).map((p) => [p.catalog_article_number!, p])), [s.products])
@@ -147,27 +162,40 @@ export function ArticleSearch({ id, label, sources, onPick }: { id?: string; lab
   }
   const supplierName = (id: string) => s.suppliers.find((x) => x.id === id)?.name ?? ''
 
+  // Scanmodus, Enter: aangewezen treffer, anders exacte code, anders de enige treffer, anders de lijst laten kiezen.
+  const enterScan = async (m: ScanMode) => {
+    const t = q.trim()
+    if (!t) return
+    if (moved && rows[hl]) return pick(rows[hl])
+    if (await m.onCode(t)) { setQ(''); setOpen(false); return }
+    if (rows.length === 1) return pick(rows[0])
+    if (rows.length === 0 && !busy) m.onNotFound(t)
+    else setOpen(true)
+  }
+  const listOpen = open && pos && (!scan || q.trim().length > 0)
+
   return (
     <div className="combo" ref={ref}>
       <input
-        id={id} value={open ? q : label} placeholder={label || tx("Zoek op artikelnummer, artikelnummer leverancier, EAN of naam")} autoComplete="off" role="combobox" aria-expanded={open}
-        onFocus={() => { setOpen(true); setHl(0) }}
-        onChange={(e) => { setQ(e.target.value); setOpen(true); setHl(0) }}
+        id={id} ref={scan?.inputRef} value={open || scan ? q : label} placeholder={scan?.placeholder ?? (label || tx("Zoek op artikelnummer, artikelnummer leverancier, EAN of naam"))} autoComplete="off" spellCheck={false} role="combobox" aria-expanded={!!listOpen}
+        aria-label={scan?.placeholder}
+        onFocus={() => { setOpen(true); setHl(0); setMoved(false) }}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setHl(0); setMoved(false) }}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') { e.preventDefault(); setHl((h) => Math.min(h + 1, rows.length - 1)) }
-          if (e.key === 'ArrowUp') { e.preventDefault(); setHl((h) => Math.max(h - 1, 0)) }
-          if (e.key === 'Enter') { e.preventDefault(); if (rows[hl]) pick(rows[hl]) }
+          if (e.key === 'ArrowDown') { e.preventDefault(); setMoved(true); setHl((h) => (scan && !moved ? 0 : Math.min(h + 1, rows.length - 1))) }
+          if (e.key === 'ArrowUp') { e.preventDefault(); setMoved(true); setHl((h) => Math.max(h - 1, 0)) }
+          if (e.key === 'Enter') { e.preventDefault(); if (scan) void enterScan(scan); else if (rows[hl]) pick(rows[hl]) }
           if (e.key === 'Escape') setOpen(false)
         }}
       />
-      {open && pos && (
+      {listOpen && (
         <div className="combo-list article-list" role="listbox" style={{ left: pos.left, top: pos.top, width: pos.width, maxHeight: 420 }}>
           {q.trim().length < 2 ? <div className="muted small" style={{ padding: '8px 11px' }}>{tx("Typ minstens twee tekens. Zoekt in eigen artikelnummer, artikelnummer leverancier, EAN, naam en serie.")}</div>
             : rows.length === 0 ? <div className="muted small" style={{ padding: '8px 11px' }}>{busy ? tx("Zoeken…") : tx("Geen artikelen gevonden.")}</div>
             : rows.map((r, i) => {
               const a = r.hit, p = r.product
               return (
-                <button key={r.key} type="button" role="option" aria-selected={i === hl} className={`article-row ${i === hl ? 'hl' : ''}`} onMouseEnter={() => setHl(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}>
+                <button key={r.key} type="button" role="option" aria-selected={i === hl} className={`article-row ${i === hl && (moved || !scan) ? 'hl' : ''}`} onMouseEnter={() => { setHl(i); setMoved(true) }} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}>
                   <CatalogPhoto url={a?.image_url} alt={a?.name ?? p?.name ?? ''} className="thumb" />
                   <span className="article-main">
                     <span className="article-nrs"><span className="strong">{a?.article_number ?? p?.sku}</span>{a && <span className="muted"> · {a.supplier_sku}</span>}</span>

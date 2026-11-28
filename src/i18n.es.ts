@@ -1416,7 +1416,7 @@ export const es: Record<string, string> = {
   "Wie staat er achter de kassa?": "¿Quién está en la caja?",
   "Er zijn nog geen medewerkers. Voeg ze toe onder Instellingen.": "Aún no hay empleados. Añádalos en Ajustes.",
   "Verkoop vanuit {0}. De klant neemt alles mee en betaalt direct.": "Venta desde {0}. El cliente se lo lleva todo y paga en el momento.",
-  "Scan het etiket of typ artikelnummer of EAN": "Escanee la etiqueta o escriba referencia o EAN",
+  "Scan het etiket of zoek op artikelnummer, EAN of naam": "Escanee la etiqueta o busque por referencia, EAN o nombre",
   "Artikel met eigen omschrijving, artikelnummer {0}": "Artículo con descripción propia, referencia {0}",
   "Diversen": "Varios",
   "Afgerekend: factuur {0}": "Cobrado: factura {0}",

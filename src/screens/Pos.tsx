@@ -170,7 +170,6 @@ export function Pos() {
   const [reference, setReference] = useState('')
   const [received, setReceived] = useState(0)
   const [mail, setMail] = useState<string | null>(null)
-  const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   // Afrekenen loopt (kassabon, betaling, voorraad en Shopify): knop geblokkeerd, zodat er nooit twee bonnen ontstaan.
   const [paying, setPaying] = useState(false)
@@ -289,32 +288,28 @@ export function Pos() {
   }
   const wrongInCart = wrongCompanyLine(lines, hdb ? 'hdb' : 'bella', s)
 
-  async function lookup(raw: string) {
+  // Exact zoeken op etiket, artikelnummer of EAN. Zonder exacte treffer kiest de medewerker uit de lijst met namen.
+  async function lookup(raw: string): Promise<boolean> {
     const c = raw.trim()
-    if (!c || busy) return
+    if (!c) return false
+    if (busy) return true // vorige scan loopt nog: negeren, niet als 'niet gevonden' melden
     setMessage('')
-    if (isDummyCode(c)) return addDummy()
+    if (isDummyCode(c)) { addDummy(); return true }
     setBusy(true)
     try {
       const a = await findArticleByCode(db, c)
-      if (a) addPick({ kind: 'article', article: a })
-      else {
-        const pr = s.products.find((p) => p.sku.toLowerCase() === c.toLowerCase())
-        if (pr) addPick({ kind: 'product', product: pr })
-        else setMessage(tx("{0} niet gevonden. Scan opnieuw, zoek op naam of gebruik Diversen.", c))
-      }
+      if (a) { addPick({ kind: 'article', article: a }); return true }
+      const pr = s.products.find((p) => p.sku.toLowerCase() === c.toLowerCase())
+      if (pr) { addPick({ kind: 'product', product: pr }); return true }
+      return false
     } catch (e) {
       setMessage(tx("Zoeken lukte niet: {0}", e instanceof Error ? e.message : String(e)))
-    } finally { setBusy(false); refocus() }
+      return true
+    } finally { setBusy(false) }
   }
-  useScannerKeys((c) => { if (me && !paying) void lookup(c) })
+  const notFound = (c: string) => { setMessage(tx("{0} niet gevonden. Scan opnieuw, zoek op naam of gebruik Diversen.", c)); refocus() }
+  useScannerKeys((c) => { if (me && !paying) void lookup(c).then((ok) => { if (!ok) notFound(c); else refocus() }) })
 
-  const submitCode = (e: FormEvent) => {
-    e.preventDefault()
-    const c = code
-    setCode('')
-    void lookup(c)
-  }
   const patch = (key: string, p: Partial<PosLine>) => setLines((v) => v.map((l) => (l.key === key ? { ...l, ...p } : l)))
   const remove = (key: string) => { setLines((v) => v.filter((l) => l.key !== key)); refocus() }
 
@@ -397,14 +392,12 @@ export function Pos() {
       <div className={testing ? 'pos no-print' : 'pos'}>
         <div className="stack">
           <section className="panel pos-scan">
-            <form onSubmit={submitCode} className="pos-scan-row">
+            <div className="pos-scan-row">
               <ScanLine size={22} aria-hidden />
-              <input ref={scanRef} value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false}
-                placeholder={tx("Scan het etiket of typ artikelnummer of EAN")} aria-label={tx("Artikelnummer of EAN")} />
-              <button className="btn" disabled={!code.trim() || busy}>{tx("Toevoegen")}</button>
-            </form>
-            <div className="pos-scan-row2">
-              <div className="pos-search"><ArticleSearch label="" sources={ALL_SOURCES} onPick={addPick} /></div>
+              <div className="pos-search">
+                <ArticleSearch label="" sources={ALL_SOURCES} onPick={addPick}
+                  scan={{ onCode: lookup, onNotFound: notFound, inputRef: scanRef, placeholder: tx("Scan het etiket of zoek op artikelnummer, EAN of naam") }} />
+              </div>
               <button className="btn" type="button" onClick={addDummy} title={tx("Artikel met eigen omschrijving, artikelnummer {0}", DUMMY_SKU)}><PenLine size={16} />{tx("Diversen")}</button>
             </div>
             {busy && <div className="note">{tx("Even zoeken…")}</div>}
