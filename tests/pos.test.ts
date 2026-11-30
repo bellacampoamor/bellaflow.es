@@ -4,7 +4,7 @@ import { LocalDriver } from '../src/data/localDriver'
 import type { CatalogArticle } from '../src/data/types'
 import { freeAt, onHandMap, stockKey } from '../src/domain/calc'
 import { seedDemo } from '../src/domain/demo'
-import { addPosLine, DUMMY_SKU, hdbStockAlignment, posLineCompany, recentReceipts, wrongCompanyLine, isDummyCode, missingCustomerData, POS_CUSTOMER_NOTE, posTotals, SIMPLIFIED_LIMIT, type PosLine } from '../src/domain/pos'
+import { addPosLine, DUMMY_SKU, hdbStockAlignment, posLineCompany, posSearchOff, recentReceipts, wrongCompanyLine, isDummyCode, missingCustomerData, POS_CUSTOMER_NOTE, posTotals, SIMPLIFIED_LIMIT, type PosLine } from '../src/domain/pos'
 import { createCreditInvoice, importShowroom, posCheckout, saveSettings, productForArticle, saveRecord, syncCatalogArticles } from '../src/domain/services'
 import { invoiceReport } from '../src/domain/calc'
 import { HDB_DEFAULTS, issuerInfo, legalLine, settingsUpgrade } from '../src/domain/issuers'
@@ -250,6 +250,16 @@ describe('Kassa: HDB-artikelen alleen op een bon van HDB (besluit Rick 16 novemb
     expect(posLineCompany(dummy(5), db.data)).toBeNull()
     expect(wrongCompanyLine([dummy(5), line({})], 'hdb', db.data)?.code).toBe(table.article_number)
     expect(wrongCompanyLine([dummy(5), line({})], 'bella', db.data)).toBeUndefined()
+  })
+
+  it('zoekt op een kassa van HomeDecoBali alleen in de catalogus van HomeDecoBali', async () => {
+    const hdbId = newId()
+    await db.insert('suppliers', [{ ...db.data.suppliers[0], id: hdbId, name: 'HomeDecoBali', code: 'HDB' }])
+    const off = posSearchOff('hdb', db.data.suppliers)
+    expect(off).not.toContain(hdbId)
+    expect(off).toEqual(db.data.suppliers.filter((x) => x.code !== 'HDB' && x.name !== 'HomeDecoBali').map((x) => x.id))
+    expect(off.length).toBeGreaterThan(0)
+    expect(posSearchOff('bella', db.data.suppliers)).toEqual([])
   })
 
   it('herkent een HDB-artikel ook aan de leverancier met afkorting HDB', async () => {

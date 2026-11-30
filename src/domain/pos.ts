@@ -144,6 +144,14 @@ export function posLineCompany(
   return isHdbSupplier(sup(pr?.supplier_id)) ? 'hdb' : 'bella'
 }
 
+/**
+ * Leveranciers waarvan de kassa de catalogus NIET doorzoekt. Op HomeDecoBali alleen de catalogus van HomeDecoBali,
+ * ook bij scannen (besluit Rick 30 november 2026). Op Bella alles, zodat een gescand HDB-etiket de melding geeft
+ * dat de kassa om moet.
+ */
+export const posSearchOff = (issuer: 'bella' | 'hdb', suppliers: Pick<Supplier, 'id' | 'code' | 'name'>[]) =>
+  issuer === 'hdb' ? suppliers.filter((x) => !isHdbSupplier(x)).map((x) => x.id) : []
+
 /** De eerste regel die niet bij het gekozen bedrijf hoort, of undefined. */
 export const wrongCompanyLine = <L extends Pick<PosLine, 'dummy' | 'article' | 'product_id' | 'code'>>(lines: L[], issuer: 'bella' | 'hdb', s: Pick<Snapshot, 'products' | 'suppliers'>) =>
   lines.find((l) => { const c = posLineCompany(l, s); return c !== null && c !== issuer })

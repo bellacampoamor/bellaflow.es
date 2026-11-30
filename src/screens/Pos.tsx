@@ -3,7 +3,7 @@ import { AlertTriangle, Banknote, Check as CheckIcon, CreditCard, Loader, Minus,
 import type { Customer, Payment } from '../data/types'
 import { freeAt, lineTotal, todayISO } from '../domain/calc'
 import { labelBasePrice } from '../domain/labels'
-import { addPosLine, DUMMY_SKU, isDummyCode, isHdbArticle, recentReceipts, missingCustomerData, POS_CUSTOMER_NOTE, posLineCompany, posTotals, posWarehouse, SIMPLIFIED_LIMIT, wrongCompanyLine, type PosLine } from '../domain/pos'
+import { addPosLine, DUMMY_SKU, isDummyCode, isHdbArticle, recentReceipts, missingCustomerData, POS_CUSTOMER_NOTE, posLineCompany, posSearchOff, posTotals, posWarehouse, SIMPLIFIED_LIMIT, wrongCompanyLine, type PosLine } from '../domain/pos'
 import { findArticleByCode, findInvoiceByNumber, posCheckout, saveRecord } from '../domain/services'
 import { canCredit, isCredit } from '../domain/credit'
 import { loadSnapshot } from '../data/driver'
@@ -22,7 +22,6 @@ import { ReceiptPaper } from './Receipt'
 
 const USER_KEY = 'bella-flow-pos-user'
 const CART_KEY = 'bella-flow-pos-cart'
-const ALL_SOURCES = { off: [] as string[] }
 const read = <T,>(key: string, fallback: T): T => { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) as T : fallback } catch { return fallback } }
 const write = (key: string, value: unknown) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* alleen deze sessie */ } }
 let seq = 1
@@ -286,6 +285,7 @@ export function Pos() {
     } else { setHdb(toHdb); setMessage('') }
     scanRef.current?.focus()
   }
+  const searchSources = useMemo(() => ({ off: posSearchOff(hdb ? 'hdb' : 'bella', s.suppliers) }), [hdb, s.suppliers])
   const wrongInCart = wrongCompanyLine(lines, hdb ? 'hdb' : 'bella', s)
 
   // Exact zoeken op etiket, artikelnummer of EAN. Zonder exacte treffer kiest de medewerker uit de lijst met namen.
@@ -297,17 +297,18 @@ export function Pos() {
     if (isDummyCode(c)) { addDummy(); return true }
     setBusy(true)
     try {
+      // Op HomeDecoBali telt alleen de catalogus van HomeDecoBali: een ander artikel is hier niet gevonden.
       const a = await findArticleByCode(db, c)
-      if (a) { addPick({ kind: 'article', article: a }); return true }
+      if (a && (!hdb || isHdbArticle(a, s.suppliers))) { addPick({ kind: 'article', article: a }); return true }
       const pr = s.products.find((p) => p.sku.toLowerCase() === c.toLowerCase())
-      if (pr) { addPick({ kind: 'product', product: pr }); return true }
+      if (pr && (!hdb || posLineCompany({ product_id: pr.id, code: pr.sku }, s) === 'hdb')) { addPick({ kind: 'product', product: pr }); return true }
       return false
     } catch (e) {
       setMessage(tx("Zoeken lukte niet: {0}", e instanceof Error ? e.message : String(e)))
       return true
     } finally { setBusy(false) }
   }
-  const notFound = (c: string) => { setMessage(tx("{0} niet gevonden. Scan opnieuw, zoek op naam of gebruik Diversen.", c)); refocus() }
+  const notFound = (c: string) => { setMessage(hdb ? tx("{0} staat niet in de catalogus van {1}. Scan opnieuw, zoek op naam of gebruik Diversen.", c, hdbLabel) : tx("{0} niet gevonden. Scan opnieuw, zoek op naam of gebruik Diversen.", c)); refocus() }
   useScannerKeys((c) => { if (me && !paying) void lookup(c).then((ok) => { if (!ok) notFound(c); else refocus() }) })
 
   const patch = (key: string, p: Partial<PosLine>) => setLines((v) => v.map((l) => (l.key === key ? { ...l, ...p } : l)))
@@ -395,7 +396,7 @@ export function Pos() {
             <div className="pos-scan-row">
               <ScanLine size={22} aria-hidden />
               <div className="pos-search">
-                <ArticleSearch label="" sources={ALL_SOURCES} onPick={addPick}
+                <ArticleSearch label="" sources={searchSources} onPick={addPick}
                   scan={{ onCode: lookup, onNotFound: notFound, inputRef: scanRef, placeholder: tx("Scan het etiket of zoek op artikelnummer, EAN of naam") }} />
               </div>
               <button className="btn" type="button" onClick={addDummy} title={tx("Artikel met eigen omschrijving, artikelnummer {0}", DUMMY_SKU)}><PenLine size={16} />{tx("Diversen")}</button>

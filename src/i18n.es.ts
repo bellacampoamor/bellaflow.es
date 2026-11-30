@@ -971,6 +971,7 @@ export const es: Record<string, string> = {
   "Afkorting (3 letters)": "Abreviatura (3 letras)",
   "Begin van het eigen artikelnummer, bijvoorbeeld LOL-LOU-0000000001. Wijzigen geldt alleen voor nieuwe artikelen.": "Inicio de la referencia propia, por ejemplo LOL-LOU-0000000001. Un cambio solo se aplica a artículos nuevos.",
   "HDB-artikelnummer {0}": "Referencia HDB {0}",
+  "{0} staat niet in de catalogus van {1}. Scan opnieuw, zoek op naam of gebruik Diversen.": "{0} no está en el catálogo de {1}. Escanea de nuevo, busca por nombre o usa Varios.",
   "Artikelnummer leverancier": "Referencia del proveedor",
   "Niet meer in de showroom van de leverancier": "Ya no está en el showroom del proveedor",
   "Niet meer in de catalogus van de leverancier": "Ya no está en el catálogo del proveedor",
