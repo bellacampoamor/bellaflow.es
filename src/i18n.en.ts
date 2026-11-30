@@ -970,6 +970,7 @@ export const en: Record<string, string> = {
   "Afkorting": "Code",
   "Afkorting (3 letters)": "Code (3 letters)",
   "Begin van het eigen artikelnummer, bijvoorbeeld LOL-LOU-0000000001. Wijzigen geldt alleen voor nieuwe artikelen.": "Start of our own item number, for example LOL-LOU-0000000001. A change only applies to new items.",
+  "HDB-artikelnummer {0}": "HDB item number {0}",
   "Artikelnummer leverancier": "Supplier item number",
   "Niet meer in de showroom van de leverancier": "No longer in the supplier's showroom",
   "Niet meer in de catalogus van de leverancier": "No longer in the supplier's catalogue",

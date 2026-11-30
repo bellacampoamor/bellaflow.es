@@ -16,7 +16,7 @@ import { shopifyOrderOf } from '../domain/shopify'
 import { CustomerFields } from './OrderForm'
 import { tx } from '../i18n'
 import { mailsAutomatically } from '../domain/mailSettings'
-import { simplifiedPrint, testReceipt } from '../domain/receipt'
+import { hdbSku, simplifiedPrint, testReceipt } from '../domain/receipt'
 import { INVOICE_TEXT } from '../domain/noteText'
 import { ReceiptPaper } from './Receipt'
 
@@ -432,7 +432,7 @@ export function Pos() {
                   return (
                     <li key={l.key}>
                       <div className="pos-li-main">
-                        <div className="small muted">{l.code}</div>
+                        <div className="small muted">{l.code}{l.article && isHdbArticle(l.article, s.suppliers) && hdbSku(l.article.supplier_sku) && <> · {tx("HDB-artikelnummer {0}", hdbSku(l.article.supplier_sku))}</>}</div>
                         {l.dummy
                           ? <input id={`pos-desc-${l.key}`} className="pos-desc" value={l.description} placeholder={tx("Omschrijving (verplicht)")} aria-label={tx("Omschrijving")} onChange={(e) => patch(l.key, { description: e.target.value })} />
                           : <div className="strong">{l.description}</div>}
