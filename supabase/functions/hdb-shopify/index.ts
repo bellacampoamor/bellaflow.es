@@ -18,7 +18,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import {
   DRAFT_ORDER_BY_TAG, DRAFT_ORDER_COMPLETE, DRAFT_ORDER_CREATE, ORDER_MANUAL_PAYMENT, SHOPIFY_API_VERSION, combinedPayment, draftOrderInput,
-  invoiceTag, manualPayments, moneyInput, userErrorText,
+  invoiceTag, manualPayments, moneyInput, retryWhileBusy, userErrorText,
   type ShopifySale, type ShopifySaleLine,
 } from '../_shared/shopifyDraft.ts'
 import { INVENTORY_ADJUST, VARIANT_INVENTORY, adjustInput, stockPlan, stockReference, type StockLine } from '../_shared/shopifyStock.ts'
@@ -272,12 +272,13 @@ async function push(db: SupabaseClient, rowId: string, call: ReturnType<typeof g
       } catch (e) { reason = e instanceof Error ? e.message : String(e) }
       if (reason) notes.push(`Conceptorder ${draft.name} staat in Shopify, maar omzetten naar een bestelling lukte niet (${reason}). Zet hem in Shopify zelf om.`)
       if (draft.order && payments.length) {
-        const pay = async (p: { name: string; amount: number | null }) => {
+        // Net na het omzetten is de bestelling soms nog "temporarily unavailable": dan even wachten en opnieuw.
+        const pay = (p: { name: string; amount: number | null }) => retryWhileBusy(async () => {
           const r = await call<{ orderCreateManualPayment: { userErrors: { field: string[]; message: string }[] } }>(ORDER_MANUAL_PAYMENT, {
             id: draft!.order!.id, paymentMethodName: p.name, ...(p.amount !== null ? { amount: moneyInput(p.amount, sale.currency) } : {}),
           })
           return userErrorText(r.orderCreateManualPayment.userErrors)
-        }
+        })
         let failed = ''
         try {
           let err = await pay(payments[0])

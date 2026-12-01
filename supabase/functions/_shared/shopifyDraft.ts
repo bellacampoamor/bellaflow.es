@@ -156,6 +156,29 @@ export const combinedPayment = (payments: { name: string }[]) => ({ name: paymen
 
 export const moneyInput = (amount: number, currencyCode = 'EUR') => ({ amount: money(amount), currencyCode })
 
+/** Shopify verwerkt een net omgezette conceptorder nog even: dan "Order is temporarily unavailable to be modified." */
+export const isOrderBusy = (message: string) => /temporarily unavailable|being (processed|modified)/i.test(message)
+
+/** Wachttijden (ms) tussen pogingen zolang de bestelling nog bezig is; samen ruim 20 seconden. */
+export const BUSY_RETRY_DELAYS = [1500, 2500, 4000, 5000, 8000]
+
+/**
+ * Voert `attempt` uit en probeert opnieuw zolang Shopify meldt dat de bestelling nog bezig is (#HDB26-1885,
+ * 1 december 2026). `attempt` geeft de foutmelding terug ('' = gelukt) of gooit een fout. Andere fouten: meteen terug.
+ */
+export async function retryWhileBusy(
+  attempt: () => Promise<string>,
+  sleep: (ms: number) => Promise<unknown> = (ms) => new Promise((r) => setTimeout(r, ms)),
+  delays: number[] = BUSY_RETRY_DELAYS,
+): Promise<string> {
+  for (let i = 0; ; i++) {
+    let err: string
+    try { err = await attempt() } catch (e) { err = e instanceof Error ? e.message : String(e) }
+    if (!err || !isOrderBusy(err) || i >= delays.length) return err
+    await sleep(delays[i])
+  }
+}
+
 /** Foutmeldingen van Shopify (userErrors) als één regel tekst. */
 export function userErrorText(errors: { field?: string[] | null; message: string }[] | null | undefined) {
   return (errors ?? []).map((e) => (e.field?.length ? `${e.field.join('.')}: ${e.message}` : e.message)).join('; ')

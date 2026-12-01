@@ -7,7 +7,7 @@ import { seedDemo } from '../src/domain/demo'
 import type { PosLine } from '../src/domain/pos'
 import { createCreditInvoice, importShowroom, posCheckout, pushToShopify, saveSettings, sendSaleToShopify, syncCatalogArticles } from '../src/domain/services'
 import { goesToShopify, paidCashOnly, shopifyAdminUrl, shopifyBacklog, shopifyCompletes, shopifyOrderOf, shopifySendingOn, shopifyStockOnly } from '../src/domain/shopify'
-import { combinedPayment, countryCode, draftOrderInput, invoiceTag, manualPayments, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
+import { combinedPayment, countryCode, draftOrderInput, invoiceTag, isOrderBusy, manualPayments, retryWhileBusy, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
 import { alreadyRefunded, refundInput, refundNote, returnLocation } from '../supabase/functions/_shared/shopifyRefund'
 import { adjustInput, stockPlan, stockReference } from '../supabase/functions/_shared/shopifyStock'
 
@@ -279,5 +279,28 @@ describe('betaalmethode in Shopify', () => {
   })
   it('zonder betaling geen handmatige betaling', () => {
     expect(manualPayments(sale({ payments: [] }))).toEqual([])
+  })
+})
+
+describe('betaling vastleggen: wachten zolang Shopify de bestelling nog verwerkt (#HDB26-1885)', () => {
+  const busy = 'id: Order is temporarily unavailable to be modified.'
+  it('herkent de melding van Shopify', () => {
+    expect(isOrderBusy(busy)).toBe(true)
+    expect(isOrderBusy('paymentMethodName: Payment provider is not configured on shop.')).toBe(false)
+  })
+  it('probeert opnieuw tot het lukt', async () => {
+    const answers = [busy, busy, '']
+    const waits: number[] = []
+    const err = await retryWhileBusy(async () => answers.shift()!, async (ms) => { waits.push(ms) }, [10, 20, 30])
+    expect(err).toBe('')
+    expect(waits).toEqual([10, 20])
+  })
+  it('stopt meteen bij een andere fout, en na de laatste poging', async () => {
+    let n = 0
+    expect(await retryWhileBusy(async () => { n++; return 'iets anders' }, async () => {}, [1, 1])).toBe('iets anders')
+    expect(n).toBe(1)
+    n = 0
+    expect(await retryWhileBusy(async () => { n++; throw new Error(busy) }, async () => {}, [1, 1])).toBe(busy)
+    expect(n).toBe(3)
   })
 })
