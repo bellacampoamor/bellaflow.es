@@ -67,7 +67,7 @@ export class LocalDriver implements Driver {
     const out: Record<string, number> = {}
     const count: [TableName, string][] = [['hdb_shopify_orders', 'shopify'], ['email_outbox', 'mails'], ['payments', 'betalingen'], ['invoices', 'facturen'], ['deliveries', 'leveringen'], ['goods_receipts', 'ontvangsten'], ['purchase_orders', 'inkooporders'], ['transports', 'transporten'], ['sales_orders', 'verkooporders'], ['cash_closings', 'dagafsluitingen'], ['stock_movements', 'mutaties'], ['products', 'producten']]
     for (const [t, k] of count) out[k] = this.data[t].length
-    const wipe: TableName[] = ['hdb_shopify_orders', 'email_outbox', 'payments', 'invoice_lines', 'invoices', 'delivery_lines', 'deliveries', 'goods_receipt_lines', 'goods_receipts', 'inbound_shipment_lines', 'inbound_shipments', 'purchase_order_dispatches', 'purchase_order_lines', 'purchase_orders', 'transports', 'sales_order_lines', 'order_events', 'sales_orders', 'cash_closings', 'stock_movements', 'products', 'year_closings', 'number_series']
+    const wipe: TableName[] = ['dewi_receipts', 'hdb_shopify_orders', 'email_outbox', 'payments', 'invoice_lines', 'invoices', 'delivery_lines', 'deliveries', 'goods_receipt_lines', 'goods_receipts', 'inbound_shipment_lines', 'inbound_shipments', 'purchase_order_dispatches', 'purchase_order_lines', 'purchase_orders', 'transports', 'sales_order_lines', 'order_events', 'sales_orders', 'cash_closings', 'stock_movements', 'products', 'year_closings', 'number_series']
     for (const t of wipe) this.data[t] = [] as never
     if (customers) {
       const keep = this.data.customers.filter((c) => c.notes === 'Vaste klant voor kassaverkopen zonder klantgegevens (Bella Flow).')
@@ -126,6 +126,8 @@ export class LocalDriver implements Driver {
   async sendEmail(_id: string, _attachment: EmailAttachment): Promise<'sent' | 'demo'> { return 'demo' }
   // En er gaat nooit iets naar de echte Shopify van HDB.
   async pushShopifyOrders(_ids: string[]): Promise<'sent' | 'demo'> { return 'demo' }
+  // En er gaat nooit een bon naar DEWI.
+  async pushDewiReceipts(_ids: string[]): Promise<'sent' | 'demo'> { return 'demo' }
   async nextNumber(series: string, year: number) {
     this.sync();
     const id = `${series}-${year}`

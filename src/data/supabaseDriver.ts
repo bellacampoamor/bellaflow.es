@@ -63,6 +63,12 @@ export class SupabaseDriver implements Driver {
     if (error) throw new Error(error.message)
     return 'sent' as const
   }
+  async pushDewiReceipts(ids: string[]) {
+    // Altijd ook wat nog wacht of mislukt is: zo gaat een bon die eerder niet aankwam bij de volgende verkoop alsnog.
+    const { error } = await this.sb.functions.invoke('hdb-dewi', { body: { ids, pending: true } })
+    if (error) throw new Error(error.message)
+    return 'sent' as const
+  }
   async searchArticles(q: ArticleQuery) {
     if (!q.q.trim()) return []
     const { data, error } = await this.sb.rpc('search_catalog_articles', { p_q: q.q, p_suppliers: q.supplierIds ?? null, p_limit: q.limit ?? 30 })

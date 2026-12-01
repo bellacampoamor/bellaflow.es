@@ -14,6 +14,7 @@ import { mailsAutomatically } from './mailSettings'
 import { isStaffRole } from './staff'
 import { issuerOf, simplifiedSeries, tradeName, type Issuer } from './issuers'
 import { activeClosings, closeBlocker, lastNumbers, numberYear, openYear, rollbackBlocker } from './yearClosing'
+import { dewiQueueRow, goesToDewi } from './dewi'
 import { goesToShopify, shopifyBacklog, shopifyCompletes, shopifyKindOf, shopifyOrderOf, shopifySendingOn } from './shopify'
 import { creditableAmount, creditableLines, creditSeries, creditSettlement, isCredit, refundMethodFixed } from './credit'
 import { cashCount, closingOn, closingsOf, countedTotal, DENOMINATIONS, denomKey, kassaDay, openingFloat, type CashCounts } from './cashClosing'
@@ -669,6 +670,9 @@ export async function posCheckout(db: Driver, input: PosInput) {
   if (open > 0) await payInvoice(db, { invoice_id: invoice.id, amount: open, method: input.payment.method, paid_at: input.date, reference: input.payment.reference })
   // De voorraad van HDB in de catalogus gaat meteen omlaag; de volgende sync zet hem weer gelijk aan HomeDecoBali.
   await adjustHdbStock(db, s2, resolved.filter((l) => hdbStock.has(l.product_id)).map((l) => ({ product_id: l.product_id, delta: -l.qty })))
+  // HDB contant: de bon gaat naar DEWI (pdf naar de administratie). Pas na de betaling: dan is de verkoop afgerond.
+  // Lukt versturen niet, dan blijft de verkoop staan; de bon gaat mee bij de volgende verzending.
+  await queueForDewi(db, invoice.id).catch(() => undefined)
   // HDB: de verkoop gaat als conceptorder naar de Shopify van HomeDecoBali. Lukt dat niet, dan blijft de verkoop staan
   // en staat hij onder Beheer > Kassa klaar om opnieuw te versturen.
   // Staat versturen uit (Instellingen > Kassa: HDB), dan gaat er niets naar Shopify; later kan het per factuur alsnog.
@@ -729,6 +733,47 @@ export async function pushToShopify(db: Driver, ids: string[] = []) {
   }
   const after = await db.list('hdb_shopify_orders')
   return after.some((r) => todo.includes(r.id) && r.status === 'mislukt') ? 'mislukt' as const : 'aangemaakt' as const
+}
+
+// DEWI (contante kassabonnen van HDB) --------------------------------------------
+// Opdracht Rick 1 december 2026: elke afgeronde contante verkoop en elke credit of retour daarop gaat naar DEWI, die er
+// een pdf van maakt en die naar de administratie mailt. Pinbonnen niet (die lopen via Shopify). Nooit twee keer dezelfde bon.
+
+/** Zet een contante kassabon van HDB in de wachtrij (één keer) en verstuurt hem. Geeft null als de bon niet naar DEWI gaat. */
+export async function queueForDewi(db: Driver, invoiceId: string) {
+  const s = await loadSnapshot(db)
+  const inv = s.invoices.find((i) => i.id === invoiceId) ?? (fail(tx("Factuur niet gevonden.")) as never)
+  if (!goesToDewi(s, inv)) return null
+  let row = (s.dewi_receipts ?? []).find((r) => r.invoice_id === invoiceId)
+  if (!row) {
+    row = dewiQueueRow(s, inv, newId())
+    await db.insert('dewi_receipts', [row])
+  }
+  if (row.status === 'verstuurd' || row.status === 'bezig') return row.status
+  return pushToDewi(db, [row.id])
+}
+
+/** Verstuurt deze rijen en alles wat nog wacht of mislukt is. 'demo' in de browserversie. */
+export async function pushToDewi(db: Driver, ids: string[] = []) {
+  const s = await loadSnapshot(db)
+  const todo = [...new Set([...ids, ...(s.dewi_receipts ?? []).filter((r) => r.status === 'wachtrij' || r.status === 'mislukt').map((r) => r.id)])]
+  if (!todo.length) return 'verstuurd' as const
+  try {
+    if (await db.pushDewiReceipts(ids) === 'demo') {
+      for (const id of todo) await db.update('dewi_receipts', id, { status: 'demo', error: '' })
+      return 'demo' as const
+    }
+  } catch (e) {
+    // De functie is niet bereikbaar: de rij blijft staan (wachtrij of mislukt) en gaat bij de volgende keer mee.
+    const error = e instanceof Error ? e.message : String(e)
+    for (const id of ids) {
+      const r = s.dewi_receipts.find((x) => x.id === id)
+      if (!r || r.status === 'wachtrij') await db.update('dewi_receipts', id, { status: 'mislukt', error })
+    }
+    return 'mislukt' as const
+  }
+  const after = await db.list('dewi_receipts')
+  return after.some((r) => todo.includes(r.id) && r.status === 'mislukt') ? 'mislukt' as const : 'verstuurd' as const
 }
 
 // Proforma (scan.bellaflow.es) -------------------------------------------------
@@ -1330,6 +1375,8 @@ export async function createCreditInvoice(db: Driver, input: CreditInput) {
   // HDB: de creditfactuur gaat als terugbetaling (refund) naar de bestelling in Shopify, met de artikelen terug in voorraad.
   const toShopify = goesToShopify(invoice) && shopifySendingOn(s.settings[0])
   const queue = toShopify ? [shopifyQueueRow(s, invoice, s.settings[0])] : []
+  // HDB: een credit of retour op een contante kassabon gaat naar DEWI (opdracht Rick 1 december 2026).
+  const dewi = goesToDewi(s, invoice) ? [dewiQueueRow({ ...s, invoice_lines: [...s.invoice_lines, ...lines] }, invoice, newId())] : []
 
   // Alles of niets (opdracht Rick 17 november 2026): creditfactuur, regels, terugbetaling, voorraad Retour en de wachtrij
   // voor Shopify in één transactie. Nooit meer voorraad terug zonder creditfactuur.
@@ -1340,11 +1387,13 @@ export async function createCreditInvoice(db: Driver, input: CreditInput) {
     { table: 'stock_movements', rows: moves },
     { table: 'order_events', rows: original.sales_order_id ? [event(original.sales_order_id, 'factuur', `Creditfactuur ${number} gemaakt op factuur ${original.number}${back}. Reden: ${reason}`)] : [] },
     { table: 'hdb_shopify_orders', rows: queue },
+    { table: 'dewi_receipts', rows: dewi },
   ])
   // HDB: wat retour in voorraad komt, komt ook weer bij de voorraad van HDB in de catalogus.
   if (invoice.issuer === 'hdb') await adjustHdbStock(db, s, moves.map((m) => ({ product_id: m.product_id, delta: m.qty })))
   // Shopify na het vastleggen: lukt dat niet, dan blijft de retour in Bella Flow staan en staat hij klaar om opnieuw te versturen.
   if (queue.length) await pushToShopify(db, [queue[0].id]).catch(() => 'mislukt' as const)
+  if (dewi.length) await pushToDewi(db, [dewi[0].id]).catch(() => 'mislukt' as const)
   return id
 }
 

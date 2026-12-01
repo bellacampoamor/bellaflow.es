@@ -288,6 +288,17 @@ export interface HdbShopifyOrder {
   error: string; attempts: number; claimed_at: string | null; created_at: string; sent_at: string | null
 }
 
+/**
+ * Contante kassabon van HDB naar DEWI (opdracht Rick 1 december 2026): wachtrij en resultaat, één rij per bon.
+ * payload is de JSON die DEWI krijgt (zie src/domain/dewi.ts); de edge function hdb-dewi verstuurt hem.
+ */
+export type DewiStatus = 'wachtrij' | 'bezig' | 'verstuurd' | 'mislukt' | 'demo'
+export interface DewiReceipt {
+  id: string; invoice_id: string; invoice_number: string; type: 'factura' | 'credit'
+  payload: import('../domain/dewi').DewiPayload
+  status: DewiStatus; error: string; attempts: number; claimed_at: string | null; created_at: string; sent_at: string | null
+}
+
 export interface Snapshot {
   settings: Settings[]; warehouses: Warehouse[]; suppliers: Supplier[]; customers: Customer[]; salespeople: Salesperson[]; products: Product[]; supplier_showroom_items: SupplierShowroomItem[]; supplier_showroom_details: SupplierShowroomDetail[]
   sales_orders: SalesOrder[]; sales_order_lines: SalesOrderLine[]; order_events: OrderEvent[]
@@ -297,7 +308,7 @@ export interface Snapshot {
   deliveries: Delivery[]; delivery_lines: DeliveryLine[]; invoices: Invoice[]; invoice_lines: InvoiceLine[]
   payments: Payment[]; number_series: NumberSeries[]; email_outbox: OutgoingEmail[]
   purchase_order_dispatches: PurchaseOrderDispatch[]; cash_closings: CashClosing[]
-  hdb_shopify_orders: HdbShopifyOrder[]; year_closings: YearClosing[]
+  hdb_shopify_orders: HdbShopifyOrder[]; year_closings: YearClosing[]; dewi_receipts: DewiReceipt[]
 }
 export type TableName = keyof Snapshot
 
@@ -306,8 +317,8 @@ export const TABLES: TableName[] = [
   'settings', 'warehouses', 'suppliers', 'customers', 'salespeople', 'products', 'supplier_showroom_items', 'supplier_showroom_details', 'sales_orders', 'sales_order_lines',
   'order_events', 'purchase_orders', 'purchase_order_lines', 'transports', 'inbound_shipments', 'inbound_shipment_lines',
   'goods_receipts', 'goods_receipt_lines', 'stock_movements', 'deliveries', 'delivery_lines', 'invoices',
-  'invoice_lines', 'payments', 'number_series', 'email_outbox', 'purchase_order_dispatches', 'cash_closings', 'hdb_shopify_orders', 'year_closings',
+  'invoice_lines', 'payments', 'number_series', 'email_outbox', 'purchase_order_dispatches', 'cash_closings', 'hdb_shopify_orders', 'year_closings', 'dewi_receipts',
 ]
 
 /** Tabellen van een nieuwe migratie: ontbreken ze nog in de database, dan laadt de app gewoon (lege lijst). */
-export const OPTIONAL_TABLES = new Set<TableName>(['year_closings'])
+export const OPTIONAL_TABLES = new Set<TableName>(['year_closings', 'dewi_receipts'])
