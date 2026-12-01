@@ -51,8 +51,13 @@ as $$
       for update skip locked)
   returning d.*;
 $$;
-revoke all on function claim_dewi_receipts(uuid[], boolean) from public, anon, authenticated;
-grant execute on function claim_dewi_receipts(uuid[], boolean) to service_role;
+revoke all on function claim_dewi_receipts(uuid[], boolean) from public;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'anon') then revoke all on function claim_dewi_receipts(uuid[], boolean) from anon; end if;
+  if exists (select 1 from pg_roles where rolname = 'authenticated') then revoke all on function claim_dewi_receipts(uuid[], boolean) from authenticated; end if;
+  if exists (select 1 from pg_roles where rolname = 'service_role') then grant execute on function claim_dewi_receipts(uuid[], boolean) to service_role; end if;
+end $$;
 
 -- Een credit of retour schrijft zijn rij voor DEWI in dezelfde transactie als de creditfactuur.
 create or replace function public.commit_batch(p_batch jsonb)
