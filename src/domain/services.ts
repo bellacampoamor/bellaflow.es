@@ -489,7 +489,8 @@ async function finishNewOrder(db: Driver, id: string, input: OrderInput, lines: 
       const to = opts.invoiceEmail?.trim() ?? ''
       // Mailen per document onder Instellingen: staat het uit, dan gaat de factuur niet automatisch de deur uit.
       const co = (await db.list('settings'))[0]
-      if (to && mailsAutomatically(co, opts.simplified ? 'mail_invoice_simplified' : 'mail_invoice')) {
+      // Facturen van HomeDecoBali verstuurt HomeDecoBali zelf (Facturatie Agent / DEWI), nooit Bella Flow (besluit Rick 1 december 2026).
+      if (to && opts.issuer !== 'hdb' && mailsAutomatically(co, opts.simplified ? 'mail_invoice_simplified' : 'mail_invoice')) {
         const order = (await db.list('sales_orders')).find((o) => o.id === id)
         const customer = order?.customer_id ? (await db.list('customers')).find((c) => c.id === order.customer_id) : undefined
         // Het adres wordt bij de klant bewaard als die er nog geen had.
@@ -1121,6 +1122,7 @@ export async function mailSignedNote(db: Driver, deliveryId: string): Promise<Em
 export async function mailInvoice(db: Driver, invoiceId: string, toEmail?: string): Promise<EmailStatus> {
   const s = await loadSnapshot(db)
   const inv = s.invoices.find((x) => x.id === invoiceId) ?? (fail(tx("Factuur niet gevonden.")) as never)
+  if (inv.issuer === 'hdb') fail(tx("Facturen van HomeDecoBali worden door HomeDecoBali zelf verstuurd, niet door Bella Flow."))
   const c = s.customers.find((x) => x.id === inv.customer_id)!
   const co = s.settings[0]
   const raw = (toEmail ?? c.email ?? '').trim()

@@ -209,7 +209,8 @@ export function Pos() {
   const customers = useMemo(() => s.customers.filter((c) => c.notes !== POS_CUSTOMER_NOTE), [s.customers])
   const custOptions = useMemo(() => customers.map((c) => ({ value: c.id, label: c.company || c.name, sub: [c.company ? c.name : '', c.city, c.phone].filter(Boolean).join(', '), search: `${c.email} ${c.tax_id}` })), [customers])
   const customer = customers.find((c) => c.id === customerId)
-  const mailOn = mailsAutomatically(s.settings[0], 'mail_invoice_simplified')
+  // Een bon van HomeDecoBali mailt Bella Flow nooit: dat doet HomeDecoBali zelf (besluit Rick 1 december 2026).
+  const mailOn = !hdb && mailsAutomatically(s.settings[0], 'mail_invoice_simplified')
   const mailTo = mailOn ? (mail ?? customer?.email ?? '').trim() : ''
   const totals = posTotals(lines)
   // Factura simplificada: boven de grens zijn naam, adres, woonplaats en NIE of paspoort verplicht.
@@ -503,7 +504,7 @@ export function Pos() {
             </div>}
             {mailOn
               ? <TextField label={tx("Factuur mailen naar")} type="email" value={mail ?? customer?.email ?? ''} onChange={setMail} placeholder={tx("naam@voorbeeld.es")} hint={tx("Leeg laten: niet mailen.")} />
-              : <p className="small muted" style={{ margin: 0 }}>{tx("Mailen van de eenvoudige factuur staat uit onder Instellingen.")}</p>}
+              : <p className="small muted" style={{ margin: 0 }}>{hdb ? tx("De factuur verstuurt {0} zelf.", hdbLabel) : tx("Mailen van de eenvoudige factuur staat uit onder Instellingen.")}</p>}
           </section>
           <button className="btn primary pos-go" disabled={!lines.length || paying} aria-busy={paying} onClick={checkout}>
             {paying ? <><Loader size={22} className="spin" aria-hidden />{tx("Bezig met afrekenen…")}</> : tx("Afrekenen {0}", eur(totals.total))}
