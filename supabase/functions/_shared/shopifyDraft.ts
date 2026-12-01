@@ -69,6 +69,40 @@ export function countryCode(raw: string): string | null {
   return map.find(([re]) => re.test(v))?.[1] ?? null
 }
 
+// Provincies van Spanje met de code die Shopify verwacht (ISO 3166-2:ES zonder "ES-"). Namen zonder accenten en in
+// kleine letters, in het Spaans en de gangbare andere vormen (Valenciaans, Catalaans, Baskisch, Galicisch, Engels).
+const ES_PROVINCES: [string, string[]][] = [
+  ['C', ['a coruna', 'la coruna', 'coruna']], ['VI', ['alava', 'araba', 'araba/alava']], ['AB', ['albacete']],
+  ['A', ['alicante', 'alacant', 'alicante/alacant']], ['AL', ['almeria']], ['O', ['asturias']], ['AV', ['avila']],
+  ['BA', ['badajoz']], ['PM', ['baleares', 'illes balears', 'islas baleares', 'balears', 'balearic islands']], ['B', ['barcelona']],
+  ['BU', ['burgos']], ['CC', ['caceres']], ['CA', ['cadiz']], ['S', ['cantabria']], ['CS', ['castellon', 'castello', 'castellon/castello']],
+  ['CE', ['ceuta']], ['CR', ['ciudad real']], ['CO', ['cordoba']], ['CU', ['cuenca']], ['GI', ['girona', 'gerona']],
+  ['GR', ['granada']], ['GU', ['guadalajara']], ['SS', ['guipuzcoa', 'gipuzkoa']], ['H', ['huelva']], ['HU', ['huesca']],
+  ['J', ['jaen']], ['LO', ['la rioja', 'rioja']], ['GC', ['las palmas']], ['LE', ['leon']], ['L', ['lleida', 'lerida']],
+  ['LU', ['lugo']], ['M', ['madrid']], ['MA', ['malaga']], ['ML', ['melilla']], ['MU', ['murcia', 'region de murcia']],
+  ['NA', ['navarra', 'nafarroa']], ['OR', ['ourense', 'orense']], ['P', ['palencia']], ['PO', ['pontevedra']],
+  ['SA', ['salamanca']], ['TF', ['santa cruz de tenerife', 'tenerife']], ['SG', ['segovia']], ['SE', ['sevilla', 'seville']],
+  ['SO', ['soria']], ['T', ['tarragona']], ['TE', ['teruel']], ['TO', ['toledo']], ['V', ['valencia', 'valencia/valencia']],
+  ['VA', ['valladolid']], ['BI', ['vizcaya', 'bizkaia', 'biscay']], ['ZA', ['zamora']], ['Z', ['zaragoza', 'saragossa']],
+]
+const plain = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ')
+
+/**
+ * Provinciecode voor Shopify (MailingAddressInput.provinceCode; de Admin API kent geen vrije provincienaam).
+ * Spanje: naam of code (Alicante, Alacant, A, ES-A) wordt de code. Ander land: alleen een ingevulde code
+ * (bijv. NH) gaat mee. Onbekend = null, dan blijft de provincie weg en de rest van het adres gaat wel mee.
+ */
+export function provinceCode(raw: string, country: string): string | null {
+  const v = plain(raw)
+  if (!v) return null
+  const code = v.replace(/^[a-z]{2}-/, '').toUpperCase()
+  if (country === 'ES') {
+    if (ES_PROVINCES.some(([c]) => c === code)) return code
+    return ES_PROVINCES.find(([, names]) => names.includes(v))?.[0] ?? null
+  }
+  return /^[A-Z0-9]{1,3}$/.test(code) ? code : null
+}
+
 /** Voornaam en achternaam: het laatste woord is de achternaam (Shopify vraagt ze apart). */
 export function splitName(full: string): { firstName: string; lastName: string } {
   const parts = full.trim().split(/\s+/).filter(Boolean)
@@ -126,8 +160,10 @@ export function draftOrderInput(sale: ShopifySale) {
     if (c.phone.trim()) input.phone = c.phone.trim()
     const cc = countryCode(c.country)
     if (cc && (c.address.trim() || c.city.trim())) {
+      const pc = provinceCode(c.province ?? '', cc)
       const address = {
         ...splitName(c.name), company: c.company, address1: c.address, zip: c.postal_code, city: c.city, countryCode: cc,
+        ...(pc ? { provinceCode: pc } : {}),
         ...(c.phone.trim() ? { phone: c.phone.trim() } : {}),
       }
       input.billingAddress = address

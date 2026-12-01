@@ -7,7 +7,7 @@ import { seedDemo } from '../src/domain/demo'
 import type { PosLine } from '../src/domain/pos'
 import { createCreditInvoice, importShowroom, posCheckout, pushToShopify, saveSettings, sendSaleToShopify, syncCatalogArticles } from '../src/domain/services'
 import { goesToShopify, paidCashOnly, shopifyAdminUrl, shopifyBacklog, shopifyCompletes, shopifyOrderOf, shopifySendingOn, shopifyStockOnly } from '../src/domain/shopify'
-import { combinedPayment, countryCode, draftOrderInput, invoiceTag, isOrderBusy, manualPayments, retryWhileBusy, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
+import { combinedPayment, countryCode, draftOrderInput, invoiceTag, isOrderBusy, manualPayments, provinceCode, retryWhileBusy, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
 import { alreadyRefunded, refundInput, refundNote, returnLocation } from '../supabase/functions/_shared/shopifyRefund'
 import { adjustInput, stockPlan, stockReference } from '../supabase/functions/_shared/shopifyStock'
 
@@ -62,7 +62,7 @@ describe('Shopify: opbouw van de conceptorder', () => {
   it('met klant: e-mail, telefoon en adres; NIE alleen in de notitie', () => {
     const input = draftOrderInput(sale({ customer: { name: 'Ana María López', company: '', email: ' ana@example.com ', phone: '+34 600 000 000', tax_id: 'X0000000T', address: 'Calle Falsa 1', postal_code: '03189', city: 'Orihuela Costa', province: 'Alicante', country: 'España' } })) as Record<string, unknown>
     expect(input.email).toBe('ana@example.com')
-    expect(input.billingAddress).toMatchObject({ firstName: 'Ana María', lastName: 'López', address1: 'Calle Falsa 1', zip: '03189', city: 'Orihuela Costa', countryCode: 'ES' })
+    expect(input.billingAddress).toMatchObject({ firstName: 'Ana María', lastName: 'López', address1: 'Calle Falsa 1', zip: '03189', city: 'Orihuela Costa', countryCode: 'ES', provinceCode: 'A' })
     expect(input.shippingAddress).toEqual(input.billingAddress)
     expect(input.note).toContain('NIF / NIE / paspoort: X0000000T')
   })
@@ -75,6 +75,22 @@ describe('Shopify: opbouw van de conceptorder', () => {
     const input = draftOrderInput(sale({ customer: { name: 'X', company: '', email: '', phone: '', tax_id: '', address: 'Weg 1', postal_code: '1', city: 'Y', province: '', country: 'Atlantis' } })) as Record<string, unknown>
     expect(input).not.toHaveProperty('billingAddress')
     expect(splitName('Cher')).toEqual({ firstName: '', lastName: 'Cher' })
+  })
+
+  it('provincie gaat als provinceCode mee naar Shopify', () => {
+    expect(provinceCode('Alicante', 'ES')).toBe('A')
+    expect(provinceCode(' alacant ', 'ES')).toBe('A')
+    expect(provinceCode('Región de Murcia', 'ES')).toBe('MU')
+    expect(provinceCode('A Coruña', 'ES')).toBe('C')
+    expect(provinceCode('ES-V', 'ES')).toBe('V')
+    expect(provinceCode('Onbekend', 'ES')).toBeNull()
+    expect(provinceCode('', 'ES')).toBeNull()
+    expect(provinceCode('NH', 'NL')).toBe('NH')
+    expect(provinceCode('Noord-Holland', 'NL')).toBeNull()
+    const input = draftOrderInput(sale({ customer: { name: 'X', company: '', email: '', phone: '', tax_id: '', address: 'Calle 1', postal_code: '30001', city: 'Murcia', province: 'Murcia', country: 'España' } })) as Record<string, unknown>
+    expect(input.billingAddress).toMatchObject({ provinceCode: 'MU' })
+    const zonder = draftOrderInput(sale({ customer: { name: 'X', company: '', email: '', phone: '', tax_id: '', address: 'Calle 1', postal_code: '1', city: 'Y', province: 'Atlantis', country: 'España' } })) as Record<string, unknown>
+    expect(zonder.billingAddress).not.toHaveProperty('provinceCode')
   })
 })
 
