@@ -1,12 +1,14 @@
 // Zet kassaverkopen van HDB (facturas simplificadas FS-HDB) als conceptorder in de Shopify van HomeDecoBali
-// (opdracht Rick 11 november 2026). Het ordernummer kent Shopify toe; HDB zet de bestelling zelf op Afgehandeld
-// als laatste controle. Werkt de wachtrij hdb_shopify_orders af: { ids: [...] } of { pending: true }.
+// (opdracht Rick 11 november 2026). Het ordernummer kent Shopify toe. Sinds 7 december 2026 (besluit Rick, vervangt
+// "HDB handelt zelf af") zet Bella Flow de bestelling met pin ook direct op Afgehandeld. Werkt de wachtrij
+// hdb_shopify_orders af: { ids: [...] } of { pending: true }.
 //
 // Instellen (Supabase > Edge Functions > Secrets), niets hiervan in de code of de repo:
 //   SHOPIFY_HDB_SHOP           het myshopify-domein, bijv. homedecobali.myshopify.com
 //   en ofwel SHOPIFY_HDB_TOKEN  (Admin API-token van een bestaande custom app, shpat_...)
 //   ofwel SHOPIFY_HDB_CLIENT_ID + SHOPIFY_HDB_CLIENT_SECRET (app uit het Dev Dashboard, client credentials grant)
 // Rechten van de app: write_draft_orders, read_products, en voor retouren write_orders en read_locations (gecontroleerd 17 november 2026: aanwezig).
+// Voor afhandelen: read_merchant_managed_fulfillment_orders en write_merchant_managed_fulfillment_orders.
 // Voor contante kassaverkopen ook read_inventory en write_inventory.
 //
 // Contant (besluit Rick 18 november 2026): een kassabon die volledig contant is betaald (rij met kind 'voorraad') wordt geen
@@ -18,7 +20,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import {
   DRAFT_ORDER_BY_TAG, DRAFT_ORDER_COMPLETE, DRAFT_ORDER_CREATE, ORDER_MANUAL_PAYMENT, SHOPIFY_API_VERSION, combinedPayment, draftOrderInput,
-  invoiceTag, manualPayments, moneyInput, retryWhileBusy, userErrorText,
+  fulfillOrder, invoiceTag, manualPayments, moneyInput, retryWhileBusy, userErrorText,
   type ShopifySale, type ShopifySaleLine,
 } from '../_shared/shopifyDraft.ts'
 import { INVENTORY_ADJUST, VARIANT_INVENTORY, adjustInput, stockPlan, stockReference, type StockLine } from '../_shared/shopifyStock.ts'
@@ -257,7 +259,7 @@ async function push(db: SupabaseClient, rowId: string, call: ReturnType<typeof g
     await db.from('hdb_shopify_orders').update({ shopify_draft_id: draft.id, shopify_draft_name: draft.name }).eq('id', rowId)
 
     if (row.complete_order && !draft.order) {
-      // Omzetten naar een bestelling, als betaald: Shopify geeft het volgende ordernummer. Afhandelen doet HDB zelf.
+      // Omzetten naar een bestelling, als betaald: Shopify geeft het volgende ordernummer. Afhandelen: zie hieronder.
       // Lukt omzetten niet (bijv. te weinig voorraad in Shopify), dan blijft de conceptorder staan en zet HDB hem zelf om.
       // De kassaverkoop wordt nooit opgehouden door een voorraadverschil (besluit Rick 11 november 2026).
       // Betaalmethode (opdracht Rick 28 november 2026): omzetten als nog te betalen en daarna de betaling vastleggen met
@@ -288,6 +290,21 @@ async function push(db: SupabaseClient, rowId: string, call: ReturnType<typeof g
           failed = err
         } catch (e) { failed = e instanceof Error ? e.message : String(e) }
         if (failed) notes.push(`Bestelling ${draft.order.name} staat in Shopify als nog te betalen: betaling vastleggen lukte niet (${failed}). Markeer hem in Shopify zelf als betaald.`)
+      }
+    }
+    if (draft.order) {
+      // Direct op Afgehandeld (besluit Rick 7 december 2026): alles wat open staat, per fulfillment order (los artikel
+      // apart, #HDB26-1886; ook op verschillende locaties). Alleen OPEN en IN_PROGRESS, dus opnieuw versturen geeft geen fout.
+      // Lukt het niet, dan blijft de verkoop staan en komt er een melding.
+      try {
+        const f = await fulfillOrder(call, draft.order.id)
+        if (f.errors.length) {
+          const scope = f.errors.some((e) => /access denied|merchant_managed_fulfillment_orders|not approved|required access/i.test(e))
+            ? ' Controleer of de app de rechten read_ en write_merchant_managed_fulfillment_orders heeft.' : ''
+          notes.push(`Bestelling ${draft.order.name} staat in Shopify niet (helemaal) op Afgehandeld (${f.errors.join('; ')}). Handel hem in Shopify zelf af.${scope}`)
+        }
+      } catch (e) {
+        notes.push(`Bestelling ${draft.order.name} staat in Shopify niet op Afgehandeld (${e instanceof Error ? e.message : String(e)}). Handel hem in Shopify zelf af.`)
       }
     }
     const unlinked = sale.lines.filter((l) => !l.variant_id && l.article_number !== 'DIVERSEN').map((l) => l.article_number)

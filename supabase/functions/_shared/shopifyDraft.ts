@@ -232,3 +232,63 @@ export const ORDER_MANUAL_PAYMENT = `mutation orderCreateManualPayment($id: ID!,
 export const DRAFT_ORDER_BY_TAG = `query draftOrderByTag($q: String!) {
   draftOrders(first: 1, query: $q) { nodes { id name status order { id name } } }
 }`
+
+// Afhandelen (besluit Rick 7 december 2026, vervangt "HDB handelt zelf af" van 11 november 2026): een kassaverkoop met pin
+// staat in Shopify direct op Afgehandeld. Een bestelling kan meerdere fulfillment orders hebben (een los artikel komt apart,
+// #HDB26-1886) en op verschillende locaties staan: per fulfillment order één fulfillmentCreate, zonder tracking en zonder
+// bericht aan de klant. Rechten van de app: read_ en write_merchant_managed_fulfillment_orders.
+
+export const ORDER_FULFILLMENT_ORDERS = `query orderFulfillmentOrders($id: ID!) {
+  order(id: $id) { id fulfillmentOrders(first: 50) { nodes { id status assignedLocation { name } } } }
+}`
+export const FULFILLMENT_CREATE = `mutation fulfillmentCreate($fulfillment: FulfillmentInput!) {
+  fulfillmentCreate(fulfillment: $fulfillment) { fulfillment { id status } userErrors { field message } }
+}`
+
+export interface ShopifyFulfillmentOrder { id: string; status: string; assignedLocation?: { name: string | null } | null }
+
+/** Alleen wat nog open staat; afgehandeld, gesloten of geannuleerd blijft staan, zodat opnieuw versturen geen fout geeft. */
+export const FULFILLABLE_STATUSES = ['OPEN', 'IN_PROGRESS']
+export const toFulfil = (nodes: ShopifyFulfillmentOrder[]) => nodes.filter((n) => FULFILLABLE_STATUSES.includes(n.status))
+
+/** Invoer voor fulfillmentCreate: de hele fulfillment order (zonder regels = alles), geen tracking, geen bericht aan de klant. */
+export const fulfillmentInput = (fulfillmentOrderId: string) => ({ lineItemsByFulfillmentOrder: [{ fulfillmentOrderId }], notifyCustomer: false })
+
+/** Net na het omzetten heeft Shopify de fulfillment orders soms nog niet aangemaakt; deze melding telt als "nog bezig". */
+export const FULFILLMENT_NOT_READY = 'Fulfillment orders are temporarily unavailable (nog niet aangemaakt door Shopify).'
+
+type GraphqlCall = <T>(query: string, variables: Record<string, unknown>) => Promise<T>
+
+/**
+ * Handelt alles af wat op de bestelling open staat. Geeft de fouten terug (leeg = gelukt of niets meer open); gooit niet,
+ * zodat de kassaverkoop nooit blokkeert. Wacht met retryWhileBusy zolang de bestelling bezig is of de fulfillment orders
+ * er nog niet zijn.
+ */
+export async function fulfillOrder(
+  call: GraphqlCall, orderId: string,
+  sleep?: (ms: number) => Promise<unknown>, delays?: number[],
+): Promise<{ fulfilled: number; errors: string[] }> {
+  let open: ShopifyFulfillmentOrder[] = []
+  const loadErr = await retryWhileBusy(async () => {
+    const r = await call<{ order: { fulfillmentOrders: { nodes: ShopifyFulfillmentOrder[] } } | null }>(ORDER_FULFILLMENT_ORDERS, { id: orderId })
+    const nodes = r.order?.fulfillmentOrders.nodes ?? []
+    if (!nodes.length) return FULFILLMENT_NOT_READY
+    open = toFulfil(nodes)
+    return ''
+  }, sleep, delays)
+  if (loadErr) return { fulfilled: 0, errors: [loadErr] }
+
+  const errors: string[] = []
+  let fulfilled = 0
+  for (const fo of open) {
+    const err = await retryWhileBusy(async () => {
+      const r = await call<{ fulfillmentCreate: { fulfillment: { id: string } | null; userErrors: { field?: string[] | null; message: string }[] } }>(
+        FULFILLMENT_CREATE, { fulfillment: fulfillmentInput(fo.id) },
+      )
+      return r.fulfillmentCreate.fulfillment ? '' : userErrorText(r.fulfillmentCreate.userErrors) || 'onbekende reden'
+    }, sleep, delays)
+    if (err) errors.push(fo.assignedLocation?.name ? `${fo.assignedLocation.name}: ${err}` : err)
+    else fulfilled++
+  }
+  return { fulfilled, errors }
+}

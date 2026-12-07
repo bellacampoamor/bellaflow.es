@@ -1,7 +1,7 @@
 // Kassaverkoop van HDB in de Shopify van HomeDecoBali (opdracht Rick 11 november 2026).
 // Elke eenvoudige factuur van HDB komt in de wachtrij hdb_shopify_orders; de edge function hdb-shopify maakt er een
 // conceptorder van en zet die (standaard) meteen om naar een bestelling als betaald, met het ordernummer van Shopify.
-// Op Afgehandeld zetten doet HDB zelf in Shopify, als laatste controle.
+// Sinds 7 december 2026 (besluit Rick, vervangt "HDB handelt zelf af") zet de edge function de bestelling ook direct op Afgehandeld.
 import type { HdbShopifyOrder, Invoice, Payment, Settings, ShopifyKind, ShopifyPushStatus, Snapshot } from '../data/types'
 import { isCredit } from './credit'
 

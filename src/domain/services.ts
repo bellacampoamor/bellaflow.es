@@ -687,7 +687,7 @@ export async function posCheckout(db: Driver, input: PosInput) {
 
 // Shopify van HDB ----------------------------------------------------------------
 // Opdracht Rick 11 november 2026: kassaverkopen van HDB komen als conceptorder in Shopify, met het ordernummer van
-// Shopify en de gegevens die tot nu toe met de hand werden ingevoerd. Op Afgehandeld zetten doet HDB zelf.
+// Shopify en de gegevens die tot nu toe met de hand werden ingevoerd. Afgehandeld: direct, door de edge function (besluit Rick 7 december 2026).
 
 /** Nieuwe rij in de wachtrij voor Shopify: verkoop (kassabon) of retour (creditfactuur op een kassabon van HDB). */
 function shopifyQueueRow(s: Pick<Snapshot, 'payments' | 'hdb_shopify_orders'>, inv: Invoice, co: Settings | undefined): HdbShopifyOrder {

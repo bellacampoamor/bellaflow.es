@@ -7,7 +7,7 @@ import { seedDemo } from '../src/domain/demo'
 import type { PosLine } from '../src/domain/pos'
 import { createCreditInvoice, importShowroom, posCheckout, pushToShopify, saveSettings, sendSaleToShopify, syncCatalogArticles } from '../src/domain/services'
 import { goesToShopify, paidCashOnly, shopifyAdminUrl, shopifyBacklog, shopifyCompletes, shopifyOrderOf, shopifySendingOn, shopifyStockOnly } from '../src/domain/shopify'
-import { combinedPayment, countryCode, draftOrderInput, invoiceTag, isOrderBusy, manualPayments, provinceCode, retryWhileBusy, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
+import { FULFILLMENT_CREATE, ORDER_FULFILLMENT_ORDERS, combinedPayment, countryCode, draftOrderInput, fulfillOrder, fulfillmentInput, invoiceTag, isOrderBusy, manualPayments, provinceCode, retryWhileBusy, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
 import { alreadyRefunded, refundInput, refundNote, returnLocation } from '../supabase/functions/_shared/shopifyRefund'
 import { adjustInput, stockPlan, stockReference } from '../supabase/functions/_shared/shopifyStock'
 
@@ -318,5 +318,75 @@ describe('betaling vastleggen: wachten zolang Shopify de bestelling nog verwerkt
     n = 0
     expect(await retryWhileBusy(async () => { n++; throw new Error(busy) }, async () => {}, [1, 1])).toBe(busy)
     expect(n).toBe(3)
+  })
+})
+
+describe('afhandelen in Shopify: kassaverkoop met pin direct op Afgehandeld (besluit Rick 7 december 2026)', () => {
+  type Fo = { id: string; status: string; assignedLocation?: { name: string } }
+  /** Nep-Shopify: geeft per oproep de fulfillment orders terug en onthoudt welke zijn afgehandeld. */
+  function fake(rounds: Fo[][], create: (id: string) => string = () => '') {
+    const created: unknown[] = []
+    let loads = 0
+    const call = async <T,>(query: string, vars: Record<string, unknown>): Promise<T> => {
+      if (query === ORDER_FULFILLMENT_ORDERS) {
+        const nodes = rounds[Math.min(loads++, rounds.length - 1)]
+        return { order: { fulfillmentOrders: { nodes } } } as T
+      }
+      if (query === FULFILLMENT_CREATE) {
+        const f = vars.fulfillment as ReturnType<typeof fulfillmentInput>
+        const id = f.lineItemsByFulfillmentOrder[0].fulfillmentOrderId
+        const err = create(id)
+        if (!err) created.push(f)
+        return { fulfillmentCreate: { fulfillment: err ? null : { id: `F-${id}` }, userErrors: err ? [{ field: ['fulfillment'], message: err }] : [] } } as T
+      }
+      throw new Error('onbekende oproep')
+    }
+    return { call, created, loads: () => loads }
+  }
+  const noWait = async () => {}
+
+  it('zonder tracking en zonder bericht aan de klant', () => {
+    expect(fulfillmentInput('gid://shopify/FulfillmentOrder/1')).toEqual({ lineItemsByFulfillmentOrder: [{ fulfillmentOrderId: 'gid://shopify/FulfillmentOrder/1' }], notifyCustomer: false })
+  })
+  it('één fulfillmentCreate per open fulfillment order, ook los artikel en andere locatie (#HDB26-1886)', async () => {
+    const f = fake([[
+      { id: 'FO1', status: 'OPEN', assignedLocation: { name: 'Centraal magazijn' } },
+      { id: 'FO2', status: 'IN_PROGRESS', assignedLocation: { name: 'Winkel' } },
+      { id: 'FO3', status: 'OPEN' },
+    ]])
+    const r = await fulfillOrder(f.call, 'gid://shopify/Order/9', noWait, [1])
+    expect(r).toEqual({ fulfilled: 3, errors: [] })
+    expect(f.created.map((x) => (x as ReturnType<typeof fulfillmentInput>).lineItemsByFulfillmentOrder[0].fulfillmentOrderId)).toEqual(['FO1', 'FO2', 'FO3'])
+  })
+  it('opnieuw versturen: wat al afgehandeld of gesloten is, blijft staan en geeft geen fout', async () => {
+    const f = fake([[{ id: 'FO1', status: 'CLOSED' }, { id: 'FO2', status: 'CANCELLED' }, { id: 'FO3', status: 'ON_HOLD' }]])
+    expect(await fulfillOrder(f.call, 'O', noWait, [1])).toEqual({ fulfilled: 0, errors: [] })
+    expect(f.created).toEqual([])
+  })
+  it('wacht tot Shopify de fulfillment orders heeft aangemaakt', async () => {
+    const waits: number[] = []
+    const f = fake([[], [], [{ id: 'FO1', status: 'OPEN' }]])
+    const r = await fulfillOrder(f.call, 'O', async (ms) => { waits.push(ms) }, [5, 6, 7])
+    expect(r).toEqual({ fulfilled: 1, errors: [] })
+    expect(waits).toEqual([5, 6])
+  })
+  it('probeert opnieuw zolang de bestelling bezig is', async () => {
+    let n = 0
+    const f = fake([[{ id: 'FO1', status: 'OPEN' }]], () => (n++ < 2 ? 'Order is temporarily unavailable to be modified.' : ''))
+    expect(await fulfillOrder(f.call, 'O', noWait, [1, 1, 1])).toEqual({ fulfilled: 1, errors: [] })
+    expect(n).toBe(3)
+  })
+  it('lukt het niet, dan een melding per locatie en geen fout naar boven (verkoop blokkeert niet)', async () => {
+    const f = fake([[{ id: 'FO1', status: 'OPEN', assignedLocation: { name: 'Winkel' } }, { id: 'FO2', status: 'OPEN' }]], (id) => (id === 'FO1' ? 'Access denied' : ''))
+    expect(await fulfillOrder(f.call, 'O', noWait, [1])).toEqual({ fulfilled: 1, errors: ['Winkel: fulfillment: Access denied'] })
+    const never = fake([[]])
+    const r = await fulfillOrder(never.call, 'O', noWait, [1, 1])
+    expect(r.fulfilled).toBe(0)
+    expect(r.errors[0]).toMatch(/temporarily unavailable/)
+    expect(never.loads()).toBe(3)
+  })
+  it('een fout van Shopify (bijv. ontbrekende rechten) wordt een melding, geen crash', async () => {
+    const call = async <T,>(): Promise<T> => { throw new Error('Shopify: Access denied for fulfillmentOrders field.') }
+    expect(await fulfillOrder(call, 'O', noWait, [1])).toEqual({ fulfilled: 0, errors: ['Shopify: Access denied for fulfillmentOrders field.'] })
   })
 })
