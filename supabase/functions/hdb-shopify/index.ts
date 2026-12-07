@@ -7,7 +7,7 @@
 //   SHOPIFY_HDB_SHOP           het myshopify-domein, bijv. homedecobali.myshopify.com
 //   en ofwel SHOPIFY_HDB_TOKEN  (Admin API-token van een bestaande custom app, shpat_...)
 //   ofwel SHOPIFY_HDB_CLIENT_ID + SHOPIFY_HDB_CLIENT_SECRET (app uit het Dev Dashboard, client credentials grant)
-// Rechten van de app: write_draft_orders, read_products, en voor retouren write_orders en read_locations (gecontroleerd 17 november 2026: aanwezig).
+// Rechten van de app: write_draft_orders, read_products, en voor retouren en markeren als betaald write_orders en read_locations (gecontroleerd 17 november 2026: aanwezig).
 // Voor afhandelen: read_merchant_managed_fulfillment_orders en write_merchant_managed_fulfillment_orders.
 // Voor contante kassaverkopen ook read_inventory en write_inventory.
 //
@@ -19,8 +19,8 @@
 // kassabon: artikelen terug in voorraad als ze in Bella Flow retour kwamen, geld terug via de betaling van de bestelling.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import {
-  DRAFT_ORDER_BY_TAG, DRAFT_ORDER_COMPLETE, DRAFT_ORDER_CREATE, ORDER_MANUAL_PAYMENT, SHOPIFY_API_VERSION, combinedPayment, draftOrderInput,
-  fulfillOrder, invoiceTag, manualPayments, moneyInput, retryWhileBusy, userErrorText,
+  DRAFT_ORDER_BY_TAG, DRAFT_ORDER_COMPLETE, DRAFT_ORDER_CREATE, SHOPIFY_API_VERSION, draftOrderInput,
+  fulfillOrder, invoiceTag, manualPayments, recordPayment, userErrorText,
   type ShopifySale, type ShopifySaleLine,
 } from '../_shared/shopifyDraft.ts'
 import { INVENTORY_ADJUST, VARIANT_INVENTORY, adjustInput, stockPlan, stockReference, type StockLine } from '../_shared/shopifyStock.ts'
@@ -274,22 +274,10 @@ async function push(db: SupabaseClient, rowId: string, call: ReturnType<typeof g
       } catch (e) { reason = e instanceof Error ? e.message : String(e) }
       if (reason) notes.push(`Conceptorder ${draft.name} staat in Shopify, maar omzetten naar een bestelling lukte niet (${reason}). Zet hem in Shopify zelf om.`)
       if (draft.order && payments.length) {
-        // Net na het omzetten is de bestelling soms nog "temporarily unavailable": dan even wachten en opnieuw.
-        const pay = (p: { name: string; amount: number | null }) => retryWhileBusy(async () => {
-          const r = await call<{ orderCreateManualPayment: { userErrors: { field: string[]; message: string }[] } }>(ORDER_MANUAL_PAYMENT, {
-            id: draft!.order!.id, paymentMethodName: p.name, ...(p.amount !== null ? { amount: moneyInput(p.amount, sale.currency) } : {}),
-          })
-          return userErrorText(r.orderCreateManualPayment.userErrors)
-        })
-        let failed = ''
-        try {
-          let err = await pay(payments[0])
-          // Bedrag per betaalwijze kan alleen op Shopify Plus: dan één betaling met de samengevoegde naam.
-          if (err && payments.length > 1) err = await pay(combinedPayment(payments))
-          else for (const p of payments.slice(1)) { if (err) break; err = await pay(p) }
-          failed = err
-        } catch (e) { failed = e instanceof Error ? e.message : String(e) }
-        if (failed) notes.push(`Bestelling ${draft.order.name} staat in Shopify als nog te betalen: betaling vastleggen lukte niet (${failed}). Markeer hem in Shopify zelf als betaald.`)
+        // Betaling met de naam van de betaalwijze; weigert Shopify die (PIN staat sinds 7 december 2026 niet meer in de
+        // instellingen), dan toch op Betaald via orderMarkAsPaid. Wacht zolang de bestelling nog bezig is. Gooit niet.
+        const p = await recordPayment(call, draft.order, payments, sale.currency)
+        if (p.note) notes.push(p.note)
       }
     }
     if (draft.order) {

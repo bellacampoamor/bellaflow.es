@@ -7,7 +7,7 @@ import { seedDemo } from '../src/domain/demo'
 import type { PosLine } from '../src/domain/pos'
 import { createCreditInvoice, importShowroom, posCheckout, pushToShopify, saveSettings, sendSaleToShopify, syncCatalogArticles } from '../src/domain/services'
 import { goesToShopify, paidCashOnly, shopifyAdminUrl, shopifyBacklog, shopifyCompletes, shopifyOrderOf, shopifySendingOn, shopifyStockOnly } from '../src/domain/shopify'
-import { FULFILLMENT_CREATE, ORDER_FULFILLMENT_ORDERS, combinedPayment, countryCode, draftOrderInput, fulfillOrder, fulfillmentInput, invoiceTag, isOrderBusy, manualPayments, provinceCode, retryWhileBusy, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
+import { FULFILLMENT_CREATE, ORDER_FULFILLMENT_ORDERS, ORDER_MANUAL_PAYMENT, ORDER_MARK_AS_PAID, ORDER_PAYMENT_STATUS, combinedPayment, countryCode, draftOrderInput, fulfillOrder, fulfillmentInput, invoiceTag, isOrderBusy, manualPayments, provinceCode, recordPayment, retryWhileBusy, splitName, type ShopifySale } from '../supabase/functions/_shared/shopifyDraft'
 import { alreadyRefunded, refundInput, refundNote, returnLocation } from '../supabase/functions/_shared/shopifyRefund'
 import { adjustInput, stockPlan, stockReference } from '../supabase/functions/_shared/shopifyStock'
 
@@ -388,5 +388,101 @@ describe('afhandelen in Shopify: kassaverkoop met pin direct op Afgehandeld (bes
   it('een fout van Shopify (bijv. ontbrekende rechten) wordt een melding, geen crash', async () => {
     const call = async <T,>(): Promise<T> => { throw new Error('Shopify: Access denied for fulfillmentOrders field.') }
     expect(await fulfillOrder(call, 'O', noWait, [1])).toEqual({ fulfilled: 0, errors: ['Shopify: Access denied for fulfillmentOrders field.'] })
+  })
+})
+
+describe('betaling vastleggen: terugval op Markeren als betaald als Shopify PIN weigert (opdracht Rick 7 december 2026)', () => {
+  const order = { id: 'gid://shopify/Order/7', name: '#HDB26-1900' }
+  const pin = [{ name: 'PIN', amount: null }]
+  const noWait = async () => {}
+  const refused = 'paymentMethodName: Payment method not found.'
+  /** Nep-Shopify: betaling geeft `payErr` ('' = gelukt, Error = exception); status volgt wat er geboekt is. */
+  function fake(o: { payErr?: string | Error; status?: string; canMark?: boolean; markErr?: string | Error } = {}) {
+    let status = o.status ?? 'PENDING'
+    const calls: string[] = []
+    const call = async <T,>(query: string): Promise<T> => {
+      if (query === ORDER_MANUAL_PAYMENT) {
+        calls.push('pay')
+        if (o.payErr instanceof Error) throw o.payErr
+        if (!o.payErr) status = 'PAID'
+        return { orderCreateManualPayment: { userErrors: o.payErr ? [{ field: null, message: o.payErr }] : [] } } as T
+      }
+      if (query === ORDER_PAYMENT_STATUS) {
+        calls.push('status')
+        return { order: { id: order.id, displayFinancialStatus: status, canMarkAsPaid: status !== 'PAID' && (o.canMark ?? true) } } as T
+      }
+      if (query === ORDER_MARK_AS_PAID) {
+        calls.push('mark')
+        if (o.markErr instanceof Error) throw o.markErr
+        if (o.markErr) return { orderMarkAsPaid: { order: null, userErrors: [{ field: ['id'], message: o.markErr }] } } as T
+        status = 'PAID'
+        return { orderMarkAsPaid: { order: { id: order.id, displayFinancialStatus: 'PAID' }, userErrors: [] } } as T
+      }
+      throw new Error('onbekende oproep')
+    }
+    return { call, calls }
+  }
+
+  it('betaling PIN lukt: geen orderMarkAsPaid', async () => {
+    const f = fake()
+    expect(await recordPayment(f.call, order, pin, 'EUR', noWait, [1])).toEqual({ outcome: 'betaald', note: '' })
+    expect(f.calls).toEqual(['pay'])
+  })
+  it('betaling PIN geweigerd, bestelling open: één keer orderMarkAsPaid en een notitie', async () => {
+    const f = fake({ payErr: refused })
+    const r = await recordPayment(f.call, order, pin, 'EUR', noWait, [1])
+    expect(r.outcome).toBe('terugval')
+    expect(r.note).toBe(`Bestelling #HDB26-1900 staat op Betaald, maar Shopify weigerde de betaalnaam PIN (${refused}); betaalmethode staat als manual.`)
+    expect(f.calls.filter((c) => c === 'mark')).toHaveLength(1)
+    expect(f.calls).toEqual(['pay', 'status', 'mark'])
+  })
+  it('fout of time-out, maar de bestelling is al betaald: geen orderMarkAsPaid, geen melding', async () => {
+    const f = fake({ payErr: new Error('Shopify 504: Gateway Timeout'), status: 'PAID' })
+    expect(await recordPayment(f.call, order, pin, 'EUR', noWait, [1])).toEqual({ outcome: 'al_betaald', note: '' })
+    expect(f.calls).not.toContain('mark')
+  })
+  it('beide mislukken: melding met beide redenen', async () => {
+    const f = fake({ payErr: refused, markErr: 'Order cannot be marked as paid.' })
+    const r = await recordPayment(f.call, order, pin, 'EUR', noWait, [1])
+    expect(r.outcome).toBe('mislukt')
+    expect(r.note).toContain('staat in Shopify als nog te betalen')
+    expect(r.note).toContain(refused)
+    expect(r.note).toContain('Order cannot be marked as paid.')
+    expect(r.note).toContain('Markeer hem in Shopify zelf als betaald.')
+  })
+  it('exception in plaats van userErrors: zelfde terugval', async () => {
+    const f = fake({ payErr: new Error('Shopify: Invalid payment method name') })
+    const r = await recordPayment(f.call, order, pin, 'EUR', noWait, [1])
+    expect(r.outcome).toBe('terugval')
+    expect(r.note).toContain('Shopify: Invalid payment method name')
+    expect(f.calls).toEqual(['pay', 'status', 'mark'])
+  })
+  it('bezig bij markeren: leest voor elke nieuwe poging opnieuw de status, nooit dubbel geboekt', async () => {
+    // Eerste orderMarkAsPaid komt wel door maar geeft "bezig" terug; de nieuwe poging ziet PAID en boekt niet nog eens.
+    const f = fake({ payErr: refused })
+    let first = true
+    const call = async <T,>(query: string): Promise<T> => {
+      if (query === ORDER_MARK_AS_PAID && first) {
+        first = false
+        await f.call(query)
+        throw new Error('Order is temporarily unavailable to be modified.')
+      }
+      return f.call<T>(query)
+    }
+    const r = await recordPayment(call, order, pin, 'EUR', noWait, [1, 1])
+    expect(r.outcome).toBe('terugval')
+    expect(f.calls).toEqual(['pay', 'status', 'mark', 'status'])
+  })
+  it('kan niet als betaald worden gemarkeerd: melding, geen orderMarkAsPaid', async () => {
+    const f = fake({ payErr: refused, canMark: false })
+    const r = await recordPayment(f.call, order, pin, 'EUR', noWait, [1])
+    expect(r.outcome).toBe('mislukt')
+    expect(f.calls).not.toContain('mark')
+  })
+  it('meerdere betaalwijzen zonder Plus: samengevoegde naam in de notitie', async () => {
+    const f = fake({ payErr: refused })
+    const r = await recordPayment(f.call, order, [{ name: 'PIN', amount: 200 }, { name: 'Contant', amount: 48 }], 'EUR', noWait, [1])
+    expect(f.calls).toEqual(['pay', 'pay', 'status', 'mark'])
+    expect(r.note).toContain('betaalnaam PIN + Contant')
   })
 })

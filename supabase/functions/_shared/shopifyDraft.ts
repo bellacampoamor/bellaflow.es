@@ -229,6 +229,12 @@ export const DRAFT_ORDER_COMPLETE = `mutation draftOrderComplete($id: ID!, $paym
 export const ORDER_MANUAL_PAYMENT = `mutation orderCreateManualPayment($id: ID!, $amount: MoneyInput, $paymentMethodName: String) {
   orderCreateManualPayment(id: $id, amount: $amount, paymentMethodName: $paymentMethodName) { order { id displayFinancialStatus } userErrors { field message } }
 }`
+export const ORDER_PAYMENT_STATUS = `query orderPaymentStatus($id: ID!) {
+  order(id: $id) { id displayFinancialStatus canMarkAsPaid }
+}`
+export const ORDER_MARK_AS_PAID = `mutation orderMarkAsPaid($input: OrderMarkAsPaidInput!) {
+  orderMarkAsPaid(input: $input) { order { id displayFinancialStatus } userErrors { field message } }
+}`
 export const DRAFT_ORDER_BY_TAG = `query draftOrderByTag($q: String!) {
   draftOrders(first: 1, query: $q) { nodes { id name status order { id name } } }
 }`
@@ -291,4 +297,72 @@ export async function fulfillOrder(
     else fulfilled++
   }
   return { fulfilled, errors }
+}
+
+// Betaling vastleggen met terugval (opdracht Rick 7 december 2026). De handmatige betaalmethode "PIN" is uit de
+// Shopify-instellingen van HDB verwijderd (webklanten zagen hem in de checkout) en komt niet terug. Weigert Shopify de
+// betaalnaam, dan zet orderMarkAsPaid de bestelling toch op Betaald (betaalmethode "manual"); de kassaverkoop blokkeert nooit.
+// Tags, customAttributes (Betaalwijze = PIN) en notitie blijven zoals ze zijn: daaraan herkent HDB de pinverkopen.
+
+export type PaymentOutcome =
+  /** Betaling met de naam van de betaalwijze geboekt. */
+  | 'betaald'
+  /** Fout gemeld, maar de bestelling bleek al betaald (bijv. antwoord kwam niet aan). */
+  | 'al_betaald'
+  /** Betaalnaam geweigerd; orderMarkAsPaid heeft de bestelling op Betaald gezet. */
+  | 'terugval'
+  /** Beide mislukt: de bestelling staat als nog te betalen. */
+  | 'mislukt'
+
+/**
+ * Legt de betaling vast op een net omgezette bestelling. Eerst orderCreateManualPayment met de naam van de betaalwijze
+ * (bij meerdere: per betaalwijze, anders één met de samengevoegde naam). Mislukt dat, dan de status lezen: al betaald =
+ * klaar; anders, als het kan, orderMarkAsPaid (volledig openstaand bedrag). Elke poging leest eerst opnieuw de status,
+ * zodat er nooit dubbel wordt geboekt. Gooit niet; `note` is de melding voor de wachtrij ('' = geen melding).
+ */
+export async function recordPayment(
+  call: GraphqlCall, order: { id: string; name: string }, payments: { name: string; amount: number | null }[], currencyCode = 'EUR',
+  sleep?: (ms: number) => Promise<unknown>, delays?: number[],
+): Promise<{ outcome: PaymentOutcome; note: string }> {
+  const pay = (p: { name: string; amount: number | null }) => retryWhileBusy(async () => {
+    const r = await call<{ orderCreateManualPayment: { userErrors: { field?: string[] | null; message: string }[] } }>(ORDER_MANUAL_PAYMENT, {
+      id: order.id, paymentMethodName: p.name, ...(p.amount !== null ? { amount: moneyInput(p.amount, currencyCode) } : {}),
+    })
+    return userErrorText(r.orderCreateManualPayment.userErrors)
+  }, sleep, delays)
+
+  let failed = ''
+  const name = payments.map((p) => p.name).join(' + ')
+  try {
+    let err = await pay(payments[0])
+    // Bedrag per betaalwijze kan alleen op Shopify Plus: dan één betaling met de samengevoegde naam.
+    if (err && payments.length > 1) err = await pay(combinedPayment(payments))
+    else for (const p of payments.slice(1)) { if (err) break; err = await pay(p) }
+    failed = err
+  } catch (e) { failed = e instanceof Error ? e.message : String(e) }
+  if (!failed) return { outcome: 'betaald', note: '' }
+
+  // Terugval. Per poging eerst de status: betaald = klaar (door ons of al eerder), anders markeren als betaald.
+  let marked = false
+  let paid = false
+  const fallback = await retryWhileBusy(async () => {
+    const s = await call<{ order: { id: string; displayFinancialStatus: string | null; canMarkAsPaid: boolean } | null }>(ORDER_PAYMENT_STATUS, { id: order.id })
+    if (!s.order) return 'bestelling niet gevonden'
+    if (s.order.displayFinancialStatus === 'PAID') { paid = true; return '' }
+    if (!s.order.canMarkAsPaid) return `kan niet als betaald worden gemarkeerd (status ${s.order.displayFinancialStatus ?? 'onbekend'})`
+    marked = true
+    const r = await call<{ orderMarkAsPaid: { order: { id: string; displayFinancialStatus: string | null } | null; userErrors: { field?: string[] | null; message: string }[] } }>(
+      ORDER_MARK_AS_PAID, { input: { id: order.id } },
+    )
+    const err = userErrorText(r.orderMarkAsPaid.userErrors)
+    if (!err && r.orderMarkAsPaid.order) { paid = true; return '' }
+    return err || 'onbekende reden'
+  }, sleep, delays)
+
+  if (paid && !marked) return { outcome: 'al_betaald', note: '' }
+  if (paid) return { outcome: 'terugval', note: `Bestelling ${order.name} staat op Betaald, maar Shopify weigerde de betaalnaam ${name} (${failed}); betaalmethode staat als manual.` }
+  return {
+    outcome: 'mislukt',
+    note: `Bestelling ${order.name} staat in Shopify als nog te betalen: betaling vastleggen lukte niet (${failed}; markeren als betaald: ${fallback}). Markeer hem in Shopify zelf als betaald.`,
+  }
 }
