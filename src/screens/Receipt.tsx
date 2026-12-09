@@ -18,6 +18,8 @@ export function ReceiptPaper(p: {
   customer: Customer | null; seller: string; original: Invoice | null; pays: Payment[]; balance: number; credit: boolean
   /** Testbon: vetgedrukte melding onder de titel, bijv. "No es una factura". */
   notice?: string
+  /** Verborgen merknamen (Instellingen); zonder: de standaardlijst. */
+  brands?: string[]
 }) {
   const r = RECEIPT_TEXT[p.language]
   const { t, inv, issuer } = p
@@ -25,7 +27,7 @@ export function ReceiptPaper(p: {
     const code = l.article_number || p.articleOf(l)
     const product = code ? p.productOf(code) : undefined
     return { ...l, article_number: code, product_name: product?.name, name_es: product?.name_es, hdb_sku: product?.hdb_sku }
-  }), eur, p.language)
+  }), eur, p.language, p.brands)
   const payments = receiptPayments(p.pays)
   // Geen vaste paginamaat: de printer bepaalt het papier (kies in het stuurprogramma de rol van 80 mm, bv. 80(72.1) x 3276 mm).
   // Met een vaste maat ging Chrome de bon schalen en verticaal centreren op het gekozen vel, zodat de bon even lang werd als dat vel.

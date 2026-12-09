@@ -7,6 +7,7 @@ import { round2 } from './calc'
 import { isCredit } from './credit'
 import { POS_CUSTOMER_NOTE } from './pos'
 import { spanishLine } from './receipt'
+import { hiddenBrands, hideBrands } from './brands'
 import { paidCashOnly } from './shopify'
 
 export type DewiType = 'factura' | 'credit'
@@ -24,7 +25,7 @@ export interface DewiPayload {
   lines: { sku: string; description: string; quantity: number; unit_price: number; vat_rate: number }[]
 }
 
-type S = Pick<Snapshot, 'invoices' | 'invoice_lines' | 'payments' | 'customers' | 'products' | 'delivery_lines' | 'sales_order_lines'>
+type S = Pick<Snapshot, 'invoices' | 'invoice_lines' | 'payments' | 'customers' | 'products' | 'delivery_lines' | 'sales_order_lines'> & Partial<Pick<Snapshot, 'settings'>>
 
 /**
  * Gaat deze bon naar DEWI? Alleen kassabonnen (eenvoudige facturen) van HDB:
@@ -49,13 +50,14 @@ export function dewiPayload(s: S, inv: Invoice): DewiPayload {
   const original = credit && inv.credit_of ? s.invoices.find((i) => i.id === inv.credit_of) : undefined
   const c = s.customers.find((x) => x.id === inv.customer_id)
   const real = c && c.notes !== POS_CUSTOMER_NOTE ? c : null
+  const brands = hiddenBrands(s.settings?.[0])
   const lines = s.invoice_lines.filter((l) => l.invoice_id === inv.id).map((l) => {
     const p = productOfLine(s, l)
     const qty = Math.abs(Number(l.qty))
     const total = Math.abs(Number(l.line_total))
     return {
       sku: p?.hdb_sku?.trim() || l.article_number || p?.sku || '',
-      description: spanishLine(l.description, p?.name, p?.name_es),
+      description: hideBrands(spanishLine(l.description, p?.name, p?.name_es), brands),
       quantity: qty,
       // Prijs per stuk inclusief IVA en na korting, zodat aantal x prijs het regeltotaal op de bon geeft.
       unit_price: qty ? round2(total / qty) : total,

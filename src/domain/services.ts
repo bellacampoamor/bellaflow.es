@@ -12,6 +12,7 @@ import { articleNumberFromScan } from './scan'
 import { INVOICE_MAIL, SALES_ORDER_MAIL } from './noteText'
 import { mailsAutomatically } from './mailSettings'
 import { isStaffRole } from './staff'
+import { hiddenBrands, hideBrands } from './brands'
 import { issuerOf, simplifiedSeries, tradeName, type Issuer } from './issuers'
 import { activeClosings, closeBlocker, lastNumbers, numberYear, openYear, rollbackBlocker } from './yearClosing'
 import { dewiQueueRow, goesToDewi } from './dewi'
@@ -618,9 +619,10 @@ export async function posCheckout(db: Driver, input: PosInput) {
 
   // Producten vastleggen: catalogusartikelen worden product, het dummy-artikel bestaat altijd.
   const resolved: (OrderLineInput & { dummy: boolean })[] = []
+  const brands = hiddenBrands(s0.settings[0])
   for (const l of input.lines) {
     const product_id = l.dummy ? await ensureDummyProduct(db) : l.product_id || await productForArticle(db, l.article!)
-    resolved.push({ product_id, description: l.description.trim(), options: '', qty: l.qty, unit_price: round2(l.unit_price), discount_pct: l.discount_pct, vat_rate: l.vat_rate, source: 'voorraad', warehouse_id: shop.id, take_now: true, dummy: !!l.dummy })
+    resolved.push({ product_id, description: l.dummy ? l.description.trim() : hideBrands(l.description, brands) || l.code, options: '', qty: l.qty, unit_price: round2(l.unit_price), discount_pct: l.discount_pct, vat_rate: l.vat_rate, source: 'voorraad', warehouse_id: shop.id, take_now: true, dummy: !!l.dummy })
   }
   const customer_id = input.customer_id || await ensurePosCustomer(db)
   const s = await loadSnapshot(db)
@@ -1549,9 +1551,11 @@ export async function productForArticle(db: Driver, a: CatalogArticle) {
   const found = (await db.list('products')).find((p) => p.catalog_article_number === a.article_number)
   if (found) return found.id
   const supplier = (await db.list('suppliers')).find((x) => x.id === a.supplier_id)
+  // Merknamen (Chanel, Gucci, …) niet in de naam van het product, dus ook niet op bon of factuur (opdracht Rick 9 december 2026).
+  const brands = hiddenBrands((await db.list('settings'))[0])
   const id = newId()
   await db.insert('products', [{
-    id, sku: a.article_number, name: a.name, collection: a.series, category: categoryName(a.category_code), material: '', color: '', dimensions: '',
+    id, sku: a.article_number, name: hideBrands(a.name, brands) || a.article_number, collection: a.series, category: categoryName(a.category_code), material: '', color: '', dimensions: '',
     weight_kg: 0, colli: 1, purchase_price: 0, sale_price: priceWithSurcharge(a.price, supplier) ?? 0, vat_rate: 21, supplier_id: a.supplier_id, min_stock: 0, is_active: true,
     volume_m3: 0, catalog_article_number: a.article_number,
   }])

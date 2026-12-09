@@ -1,5 +1,7 @@
 // Spaanse schermteksten. Sleutel is de Nederlandse tekst; een test bewaakt dat er niets ontbreekt.
 export const es: Record<string, string> = {
+  "Verborgen merknamen": "Marcas ocultas",
+  "Aan de kassa vind je een artikel op deze merknamen, maar ze staan niet in de omschrijving van de kassaregel, op de kassabon of op de factuur. Scheid de namen met een komma of zet ze op een eigen regel. Hoofdletters en accenten maken niet uit. Leeg = de standaardlijst.": "En el TPV puedes buscar un artículo por estas marcas, pero no aparecen en la descripción de la línea, en el ticket ni en la factura. Separa los nombres con una coma o pon cada uno en su propia línea. Mayúsculas y acentos no importan. Vacío = la lista estándar.",
   "%. Dat moet 100% zijn.": "%. Debe sumar el 100%.",
   "(maar": "(solo",
   ", deellevering {0}": ", entrega parcial {0}",

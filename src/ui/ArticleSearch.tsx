@@ -4,6 +4,7 @@ import { Check, Plus } from 'lucide-react'
 import type { ArticleHit, CatalogArticle, CatalogListItem, Product } from '../data/types'
 import { categoryName, priceWithSurcharge } from '../domain/articles'
 import { isHdbArticle } from '../domain/pos'
+import { hiddenBrands, hideBrands } from '../domain/brands'
 import { onHandMap, reservedMap, stockKey } from '../domain/calc'
 import { catalogArticleCounts, catalogArticleElements, catalogArticlesBySku, catalogArticleVariants, searchCatalogArticles } from '../domain/services'
 import { useApp } from './app-context'
@@ -114,6 +115,9 @@ export function ArticleSearch({ id, label, sources, onPick, scan }: { id?: strin
   const [moved, setMoved] = useState(false)
 
   const supplierIds = useMemo(() => s.suppliers.map((x) => x.id).filter((x) => !sources.off.includes(x)), [s.suppliers, sources.off])
+  // Aan de kassa (scanmodus) vind je een artikel op merknaam, maar staat de merknaam niet in de treffer (opdracht Rick 9 december 2026).
+  const brands = useMemo(() => hiddenBrands(s.settings[0]), [s.settings])
+  const show = (t: string | null | undefined) => (scan ? hideBrands(t, brands) || '' : t ?? '')
   const byNumber = useMemo(() => new Map(s.products.filter((p) => p.catalog_article_number).map((p) => [p.catalog_article_number!, p])), [s.products])
 
   // Catalogi: de opslag zoekt, met een korte pauze na het typen zodat niet elke toets een zoekopdracht wordt.
@@ -196,11 +200,11 @@ export function ArticleSearch({ id, label, sources, onPick, scan }: { id?: strin
               const a = r.hit, p = r.product
               return (
                 <button key={r.key} type="button" role="option" aria-selected={i === hl} className={`article-row ${i === hl && (moved || !scan) ? 'hl' : ''}`} onMouseEnter={() => { setHl(i); setMoved(true) }} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(r)}>
-                  <CatalogPhoto url={a?.image_url} alt={a?.name ?? p?.name ?? ''} className="thumb" />
+                  <CatalogPhoto url={a?.image_url} alt={show(a?.name ?? p?.name)} className="thumb" />
                   <span className="article-main">
                     <span className="article-nrs"><span className="strong">{a?.article_number ?? p?.sku}</span>{a && <span className="muted"> · {a.supplier_sku}</span>}</span>
-                    <span>{a?.name ?? p?.name}</span>
-                    {a?.parent_name && <small>{tx("Variant van {0}", a.parent_name)}</small>}
+                    <span>{show(a?.name ?? p?.name)}</span>
+                    {a?.parent_name && <small>{tx("Variant van {0}", show(a.parent_name))}</small>}
                     <small>{a ? `${supplierName(a.supplier_id)} · ${categoryName(a.category_code)}${a.series ? ` · ${a.series}` : ''}` : ''}</small>
                   </span>
                   <span className="article-side">
@@ -216,13 +220,13 @@ export function ArticleSearch({ id, label, sources, onPick, scan }: { id?: strin
           {busy && rows.length > 0 && <div className="muted small" style={{ padding: '6px 11px' }}>{tx("Zoeken…")}</div>}
         </div>
       )}
-      {choose && <VariantsModal article={choose} onPick={pickVariant} onClose={() => setChoose(null)} />}
+      {choose && <VariantsModal article={choose} onPick={pickVariant} onClose={() => setChoose(null)} show={scan ? show : undefined} />}
     </div>
   )
 }
 
 /** De varianten van een verzamelartikel (bij HA-CO de modellen uit de webwinkel), om er één te kiezen. */
-export function VariantsModal({ article, onPick, onClose }: { article: CatalogArticle; onPick: (a: CatalogArticle) => void; onClose: () => void }) {
+export function VariantsModal({ article, onPick, onClose, show = (t) => t ?? '' }: { article: CatalogArticle; onPick: (a: CatalogArticle) => void; onClose: () => void; show?: (t: string | null | undefined) => string }) {
   const { db, s } = useApp()
   const [list, setList] = useState<CatalogListItem[] | null>(null)
   const [q, setQ] = useState('')
@@ -231,7 +235,7 @@ export function VariantsModal({ article, onPick, onClose }: { article: CatalogAr
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const shown = (list ?? []).filter((x) => words.every((w) => `${x.name} ${x.article_number} ${x.supplier_sku}`.toLowerCase().includes(w)))
   return (
-    <Modal wide title={tx("Kies een variant van {0}", article.name)} onClose={onClose} footer={<button className="btn" onClick={onClose}>{tx("Annuleren")}</button>}>
+    <Modal wide title={tx("Kies een variant van {0}", show(article.name))} onClose={onClose} footer={<button className="btn" onClick={onClose}>{tx("Annuleren")}</button>}>
       <p className="muted small" style={{ marginTop: 0 }}><span className="strong">{article.article_number}</span> · {article.supplier_sku} · {sup?.name ?? ''}</p>
       {list && list.length > 8 && <input autoFocus style={{ marginBottom: 10 }} aria-label={tx("Variant zoeken")} placeholder={tx("Zoek een variant op naam of nummer")} value={q} onChange={(e) => setQ(e.target.value)} />}
       {list === null ? <Empty>{tx("Laden…")}</Empty> : shown.length === 0 ? <Empty>{tx("Geen varianten gevonden.")}</Empty> : (
@@ -239,9 +243,9 @@ export function VariantsModal({ article, onPick, onClose }: { article: CatalogAr
           <thead><tr><th></th><th>{tx("Artikelnummer")}</th><th>{tx("Variant")}</th><th className="num">{tx("Prijs")}</th></tr></thead>
           <tbody>{shown.map((x) => (
             <tr key={x.id} className="click" onClick={() => onPick(x)}>
-              <td style={{ width: 64 }}><CatalogPhoto url={x.image_url} alt={x.name} className="thumb" /></td>
+              <td style={{ width: 64 }}><CatalogPhoto url={x.image_url} alt={show(x.name)} className="thumb" /></td>
               <td style={{ whiteSpace: 'nowrap' }}><span className="strong">{x.article_number}</span><div className="muted small">{x.supplier_sku}</div></td>
-              <td>{x.name}<div className="muted small">{categoryName(x.category_code)}</div></td>
+              <td>{show(x.name)}<div className="muted small">{categoryName(x.category_code)}</div></td>
               <td className="num" style={{ whiteSpace: 'nowrap' }}>{money(s.products.find((p) => p.catalog_article_number === x.article_number)?.sale_price ?? priceWithSurcharge(x.price, sup), x.currency)}</td>
             </tr>
           ))}</tbody>

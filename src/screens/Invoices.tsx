@@ -6,6 +6,7 @@ import { ensureProformas, invoiceProformas, mailInvoice, payInvoice, refundCredi
 import { canCredit, creditsOf, isCredit } from '../domain/credit'
 import { go, useApp, useAutoPrint } from '../ui/app-context'
 import { Empty, eur, fmtDate, Head, Modal, NumberField, Pill, SelectField, Tabs, TextField, pickRow, PickMark, TaxQr, useScrollToFocus, brandFile } from '../ui/kit'
+import { hiddenBrands } from '../domain/brands'
 import { tx } from '../i18n'
 import { INVOICE_TEXT, invoiceTitle } from '../domain/noteText'
 import { POS_CUSTOMER_NOTE } from '../domain/pos'
@@ -182,7 +183,7 @@ export function InvoiceDetail({ id, autoPrint = false }: { id: string; autoPrint
         <ReceiptPaper language={language} t={t} title={invoiceTitle(t, inv)} inv={inv} issuer={issuer} base={base} lines={lines} articleOf={(l) => articleOf(l.delivery_line_id)}
           productOf={(code) => s.products.find((x) => x.sku === code || x.catalog_article_number === code)}
           rates={b.rates} customer={c.notes !== POS_CUSTOMER_NOTE ? c : null} seller={s.salespeople.find((x) => x.id === o.salesperson_id)?.name ?? ''}
-          original={original} pays={pays} balance={balance} credit={credit} />
+          original={original} pays={pays} balance={balance} credit={credit} brands={hiddenBrands(s.settings[0])} />
       ) : (
       <PagedDoc language={language} cols={7} onReady={() => setSheetsReady(true)}
         foot={<div className="invoice-foot">

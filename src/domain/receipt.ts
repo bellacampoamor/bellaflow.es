@@ -1,6 +1,7 @@
 import type { Invoice, InvoiceLine, Language, Payment, Settings } from '../data/types'
 import type { IssuerInfo } from './issuers'
 import { spanishDescription } from './spanish'
+import { hiddenBrands, hideBrands } from './brands'
 
 /**
  * Afdrukformaat van de eenvoudige factuur van de kassa (besluit Rick 9 november 2026), onder Instellingen:
@@ -36,9 +37,10 @@ export interface ReceiptLineOut { description: string; code: string; hdb: string
  * Op een Spaanse bon komt de omschrijving in het Spaans (besluit Rick 11 november 2026): de Spaanse naam van de
  * leverancier als die er is (HomeDecoBali), anders vertaald met de woordenlijst (spanish.ts).
  */
-export function receiptLines(lines: ReceiptLineIn[], money: (n: number) => string, language: Language = 'es'): ReceiptLineOut[] {
+export function receiptLines(lines: ReceiptLineIn[], money: (n: number) => string, language: Language = 'es', brands: string[] = hiddenBrands(null)): ReceiptLineOut[] {
   return lines.map((l) => ({
-    description: language === 'es' ? spanishLine(l.description, l.product_name, l.name_es) : l.description,
+    // Merknamen nooit op de bon (opdracht Rick 9 december 2026), ook niet via de Spaanse naam van de leverancier.
+    description: hideBrands(language === 'es' ? spanishLine(l.description, l.product_name, l.name_es) : l.description, brands),
     code: l.article_number ?? '',
     hdb: l.hdb_sku?.trim() ?? '',
     detail: `${l.qty} x ${money(l.unit_price)}${l.discount_pct ? ` -${l.discount_pct}%` : ''}`,

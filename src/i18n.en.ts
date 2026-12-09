@@ -1,5 +1,7 @@
 // Engelse schermteksten. Sleutel is de Nederlandse tekst; een test bewaakt dat er niets ontbreekt.
 export const en: Record<string, string> = {
+  "Verborgen merknamen": "Hidden brand names",
+  "Aan de kassa vind je een artikel op deze merknamen, maar ze staan niet in de omschrijving van de kassaregel, op de kassabon of op de factuur. Scheid de namen met een komma of zet ze op een eigen regel. Hoofdletters en accenten maken niet uit. Leeg = de standaardlijst.": "At the POS you can find an item by these brand names, but they do not appear in the POS line description, on the receipt or on the invoice. Separate the names with a comma or put each on its own line. Upper case and accents do not matter. Empty = the default list.",
   "%. Dat moet 100% zijn.": "%. They must total 100%.",
   "(maar": "(only",
   ", deellevering {0}": ", part delivery {0}",

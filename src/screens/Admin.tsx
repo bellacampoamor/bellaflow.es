@@ -8,6 +8,7 @@ import { useNavUi } from '../ui/nav'
 import { fold } from '../domain/search'
 import { AreaField, BackToTop, Check, Empty, eur, Head, Modal, NumberField, Pager, Pill, SelectField, Tabs, TextField } from '../ui/kit'
 import { CustomerFields } from './OrderForm'
+import { DEFAULT_HIDDEN_BRANDS } from '../domain/brands'
 import { tx } from '../i18n'
 import { YearClosingPanel } from './YearClosingPanel'
 import { TestPeriodPanel } from './TestPeriodPanel'
@@ -168,6 +169,9 @@ export function Admin({ param = '' }: { param?: string }) {
         <div className="form-grid">
           <SelectField label={tx("Eenvoudige factuur afdrukken")} value={simplifiedPrint(co)} onChange={(v: SimplifiedPrint) => setCo({ ...co, print_invoice_simplified: v })} options={[{ value: 'a4', label: tx("Eenvoudige factuur op A4") }, { value: 'bon80', label: tx("Kassabon, thermische printer 80 mm") }]} hint={simplifiedPrint(co) === 'bon80' ? tx("Kies in het afdrukvenster de bonprinter, papierformaat 80 mm en marges Geen.") : undefined} />
         </div>
+        <h3 style={{ marginTop: 16 }}>{tx("Verborgen merknamen")}</h3>
+        <p className="small muted">{tx("Aan de kassa vind je een artikel op deze merknamen, maar ze staan niet in de omschrijving van de kassaregel, op de kassabon of op de factuur. Scheid de namen met een komma of zet ze op een eigen regel. Hoofdletters en accenten maken niet uit. Leeg = de standaardlijst.")}</p>
+        <textarea className="span-all" rows={4} aria-label={tx("Verborgen merknamen")} value={co.hidden_brands?.trim() ? co.hidden_brands : DEFAULT_HIDDEN_BRANDS} onChange={(e) => setCo({ ...co, hidden_brands: e.target.value })} />
         </section>
         </div>
         <section className="panel section">

@@ -18,6 +18,7 @@ import { tx } from '../i18n'
 import { mailsAutomatically } from '../domain/mailSettings'
 import { hdbSku, simplifiedPrint, testReceipt } from '../domain/receipt'
 import { INVOICE_TEXT } from '../domain/noteText'
+import { hiddenBrands, hideBrands } from '../domain/brands'
 import { ReceiptPaper } from './Receipt'
 
 const USER_KEY = 'bella-flow-pos-user'
@@ -263,12 +264,12 @@ export function Pos() {
       const pr = p.product
       if (pr.sku === DUMMY_SKU) return addDummy()
       const stock = p.article && isHdbArticle(p.article, s.suppliers) ? p.article.supplier_stock : undefined
-      line = { key: newKey(), product_id: pr.id, code: pr.catalog_article_number || pr.sku, description: pr.name, qty: 1, unit_price: pr.sale_price, discount_pct: 0, vat_rate: pr.vat_rate, stock }
+      line = { key: newKey(), product_id: pr.id, code: pr.catalog_article_number || pr.sku, description: hideBrands(pr.name, hiddenBrands(s.settings[0])) || pr.catalog_article_number || pr.sku, qty: 1, unit_price: pr.sale_price, discount_pct: 0, vat_rate: pr.vat_rate, stock }
     } else {
       const a = p.article
       const pr = s.products.find((x) => x.catalog_article_number === a.article_number)
       const stock = isHdbArticle(a, s.suppliers) ? a.supplier_stock : undefined
-      line = { key: newKey(), article: a, product_id: pr?.id, code: a.article_number, description: pr?.name ?? a.name, qty: 1, unit_price: labelBasePrice(a, s.products, s.suppliers) ?? 0, discount_pct: 0, vat_rate: pr?.vat_rate ?? 21, stock }
+      line = { key: newKey(), article: a, product_id: pr?.id, code: a.article_number, description: hideBrands(pr?.name ?? a.name, hiddenBrands(s.settings[0])) || a.article_number, qty: 1, unit_price: labelBasePrice(a, s.products, s.suppliers) ?? 0, discount_pct: 0, vat_rate: pr?.vat_rate ?? 21, stock }
     }
     if (blockWrong(line)) return
     setLines((v) => addPosLine(v, line))
